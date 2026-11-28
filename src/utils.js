@@ -30,7 +30,7 @@ var isAdmin = function (member) {
     return member.permissions.has(PermissionsBitField.Flags.Administrator);
 }
 
-async function playAudio(interaction, voiceChannel, server) {
+async function playAudio(interaction, voiceChannel, server, shouldDisplay = true) {
     const connection = joinVoiceChannel({
         channelId: voiceChannel.id,
         guildId: voiceChannel.guild.id,
@@ -47,7 +47,7 @@ async function playAudio(interaction, voiceChannel, server) {
         server.audioPlayer = player;
         server.voiceConnection = connection;
 
-        playNextSong(server, voiceChannel);
+        playNextSong(server, voiceChannel, shouldDisplay);
     } catch (error) {
         console.error('Voice join failed:', error);
         connection.destroy();
@@ -59,7 +59,7 @@ async function playAudio(interaction, voiceChannel, server) {
     }
 }
 
-function playNextSong(server, voiceChannel) {
+function playNextSong(server, voiceChannel, shouldDisplay = true) {
     if (!server.audioPlayer) return;
 
     const song = server.repeat && server.current_song
@@ -70,10 +70,17 @@ function playNextSong(server, voiceChannel) {
         if (!server.maintain_presence) {
             server.voiceConnection?.destroy();
         }
+        voiceChannel.guild.client.user?.setPresence({ activities: [{ name: 'pick up sticks.' }] });
         return;
     }
 
     server.current_song = song;
+
+    if (shouldDisplay) {
+        voiceChannel.guild.client.user?.setPresence({ activities: [{ name: `🎵 ${song.name}` }] });
+    } else {
+        voiceChannel.guild.client.user?.setPresence({ activities: [{ name: 'pick up sticks.' }] });
+    }
 
     const resource = createAudioResource(
         path.resolve(global.audio_dirs.get('hashed'), `${song.hash_id}.mp3`),
@@ -88,7 +95,7 @@ function playNextSong(server, voiceChannel) {
         if (server.audioPlayer.state.status === AudioPlayerStatus.Idle) {
             clearInterval(checkFinish);
             DAL.incrementNumPlays(song.song_id);
-            playNextSong(server, voiceChannel);
+            playNextSong(server, voiceChannel, shouldDisplay);
         }
     }, 100);
 }
