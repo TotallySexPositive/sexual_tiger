@@ -1,4 +1,4 @@
-import { SlashCommandBuilder } from 'discord.js';
+import { SlashCommandBuilder, MessageFlags } from 'discord.js';
 import type { ChatInputCommandInteraction } from 'discord.js';
 import { CustomNodeJsGlobal } from "../../types/CustomNodeJsGlobal";
 declare const global: CustomNodeJsGlobal;
@@ -11,7 +11,7 @@ export async function execute(interaction: ChatInputCommandInteraction) {
     const server = interaction.guildId ? global.servers.get(interaction.guildId) : undefined;
 
     if (!server) {
-        await interaction.reply("No, You Fuck Off!");
+        await interaction.reply({ content: "No, You Fuck Off!", flags: MessageFlags.Ephemeral });
         return;
     }
 
@@ -21,6 +21,6 @@ export async function execute(interaction: ChatInputCommandInteraction) {
         server.voiceConnection.destroy();
         await interaction.reply(":cry:");
     } else {
-        await interaction.reply("No, You Fuck Off!");
+        await interaction.reply({ content: "No, You Fuck Off!", flags: MessageFlags.Ephemeral });
     }
 }
