@@ -7,6 +7,7 @@ import { execute as removePlaylist } from './playlist/remove';
 import { execute as listPlaylist } from './playlist/list';
 import { execute as deletePlaylist } from './playlist/delete';
 import { execute as playPlaylist } from './playlist/play';
+import { execute as queuePlaylist } from './playlist/queue';
 
 export const data = new SlashCommandBuilder()
     .setName('playlist')
@@ -36,6 +37,10 @@ export const data = new SlashCommandBuilder()
     .addSubcommand(sub => sub
         .setName('play')
         .setDescription("Play a playlist by identifier.")
+        .addStringOption(opt => opt.setName('playlist').setDescription('Playlist ID or name').setRequired(true)))
+    .addSubcommand(sub => sub
+        .setName('queue')
+        .setDescription("Queue a playlist by identifier.")
         .addStringOption(opt => opt.setName('playlist').setDescription('Playlist ID or name').setRequired(true)));
 
 export async function execute(interaction: ChatInputCommandInteraction) {
@@ -54,5 +59,7 @@ export async function execute(interaction: ChatInputCommandInteraction) {
             return deletePlaylist(interaction);
         case 'play':
             return playPlaylist(interaction);
+        case 'queue':
+            return queuePlaylist(interaction);
     }
 }
