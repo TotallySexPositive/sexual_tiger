@@ -1,4 +1,4 @@
-import { SlashCommandBuilder } from 'discord.js';
+import { SlashCommandBuilder, MessageFlags } from 'discord.js';
 import type { ChatInputCommandInteraction } from 'discord.js';
 
 export const data = new SlashCommandBuilder()
@@ -21,5 +21,5 @@ function timeConversion(millisec: number) {
 
 export async function execute(interaction: ChatInputCommandInteraction) {
     const time = timeConversion(interaction.client.uptime);
-    await interaction.reply(`I've been up for ${time}!`);
+    await interaction.reply({ content: `I've been up for ${time}!`, flags: MessageFlags.Ephemeral });
 }

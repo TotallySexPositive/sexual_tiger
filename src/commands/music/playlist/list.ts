@@ -8,25 +8,24 @@ import type {
 } from 'discord.js';
 import * as DAL from "../../../dal";
 import {
-    buildPageJumpModal,
-    buildPaginationRow,
     buildSearchModal,
     buildSelectRow,
     buildSortRow,
-    buildTableContent,
-    getState,
-    sendOrUpdatePaginatedMessage,
+    dismissExpiredTable,
+    getOrCreateTableStore,
+    handlePageJumpModal,
+    handlePaginationButton,
+    renderPaginatedTable,
     truncateText,
 } from "../../../table_ui";
-import type { PaginatedInteraction, SortButtonConfig, SortDirection, TableState } from "../../../table_ui";
+import type { PaginatedInteraction, SortButtonConfig, SortDirection } from "../../../table_ui";
 import { playPlaylistByIdentifier } from "./play";
+
+const PREFIX = 'playlist_list';
 
 type PlaylistSortField = 'playlist_id' | 'name' | 'num_songs';
 
-declare const global: any;
-if (!global.playlistListStates) {
-    global.playlistListStates = new Map<string, TableState<PlaylistSortField>>();
-}
+const playlistListStore = getOrCreateTableStore<PlaylistSortField>(PREFIX);
 
 const DEFAULT_SORT_DIRECTION: Record<PlaylistSortField, SortDirection> = {
     playlist_id: 'ASC',
@@ -80,45 +79,46 @@ async function renderPlaylistList(
     sortDirection: SortDirection
 ) {
     const playlists = getPlaylistResults(searchTerm, sortField, sortDirection);
-    const { content: tableContent, page: clampedPage, totalPages, displayedItems } = buildTableContent(
-        playlists,
+
+    await renderPaginatedTable<any, PlaylistSortField>({
+        interaction,
+        store: playlistListStore,
+        prefix: PREFIX,
+        items: playlists,
         page,
-        PLAYLIST_TABLE_OPTIONS,
-        playlist => ({
+        tableOptions: PLAYLIST_TABLE_OPTIONS,
+        mapRow: playlist => ({
             playlist_id: playlist.playlist_id,
             name: truncateText(playlist.name ?? ""),
             num_songs: playlist.num_songs ?? 0,
-        })
-    );
+        }),
+        buildExtraRows: displayedItems => {
+            const extraRows: ActionRowBuilder<MessageActionRowComponentBuilder>[] = [
+                buildSortRow(SORT_BUTTONS, 'playlist_list_open_modal', sortField, sortDirection),
+            ];
 
-    const components: ActionRowBuilder<MessageActionRowComponentBuilder>[] = [
-        buildPaginationRow('playlist_list', clampedPage, totalPages),
-        buildSortRow(SORT_BUTTONS, 'playlist_list_open_modal', sortField, sortDirection),
-    ];
+            if (displayedItems.length > 0) {
+                extraRows.push(
+                    buildSelectRow(
+                        'playlist_list_select',
+                        'Select a playlist to play...',
+                        displayedItems.map(playlist => ({
+                            label: playlist.name || `Playlist ${playlist.playlist_id}`,
+                            description: `ID: ${playlist.playlist_id} | ${playlist.num_songs ?? 0} songs`,
+                            value: String(playlist.playlist_id),
+                        }))
+                    )
+                );
+            }
 
-    if (displayedItems.length > 0) {
-        components.push(
-            buildSelectRow(
-                'playlist_list_select',
-                'Select a playlist to play...',
-                displayedItems.map(playlist => ({
-                    label: playlist.name || `Playlist ${playlist.playlist_id}`,
-                    description: `ID: ${playlist.playlist_id} | ${playlist.num_songs ?? 0} songs`,
-                    value: String(playlist.playlist_id),
-                }))
-            )
-        );
-    }
-
-    const state: TableState<PlaylistSortField> = {
-        searchTerm,
-        page: clampedPage,
-        totalPages,
-        sortField,
-        sortDirection,
-    };
-
-    await sendOrUpdatePaginatedMessage(interaction, global.playlistListStates, state, tableContent, components);
+            return extraRows;
+        },
+        stateExtras: {
+            searchTerm,
+            sortField,
+            sortDirection,
+        },
+    });
 }
 
 export async function execute(interaction: ChatInputCommandInteraction) {
@@ -127,98 +127,77 @@ export async function execute(interaction: ChatInputCommandInteraction) {
 }
 
 export async function handlePlaylistListButton(interaction: ButtonInteraction) {
-    const state = getState<PlaylistSortField>(global.playlistListStates, interaction);
-
+    const state = playlistListStore.getState(interaction);
     if (!state) {
-        await interaction.reply({ content: "No active playlist list. Use /playlist list to start one.", ephemeral: true });
+        await dismissExpiredTable(interaction);
         return;
     }
 
-    let newPage = state.page;
-    let newSortField = state.sortField;
-    let newSortDirection = state.sortDirection;
+    const currentSortField = state.sortField ?? 'playlist_id';
+    const currentSortDirection = state.sortDirection ?? 'ASC';
 
     const targetSortField = SORT_BUTTON_MAP.get(interaction.customId);
     if (targetSortField) {
-        if (state.sortField === targetSortField) {
-            newSortDirection = state.sortDirection === 'ASC' ? 'DESC' : 'ASC';
+        let newSortField = currentSortField;
+        let newSortDirection = currentSortDirection;
+        if (currentSortField === targetSortField) {
+            newSortDirection = currentSortDirection === 'ASC' ? 'DESC' : 'ASC';
         } else {
             newSortField = targetSortField;
             newSortDirection = DEFAULT_SORT_DIRECTION[targetSortField];
         }
-        newPage = 1;
-    } else {
-        switch (interaction.customId) {
-            case 'playlist_list_first':
-                newPage = 1;
-                break;
-            case 'playlist_list_prev':
-                newPage = Math.max(1, state.page - 1);
-                break;
-            case 'playlist_list_next':
-                newPage = state.page + 1;
-                break;
-            case 'playlist_list_last':
-                newPage = Number.MAX_SAFE_INTEGER;
-                break;
-            case 'playlist_list_pageinfo':
-                await interaction.showModal(
-                    buildPageJumpModal('playlist_list_page_modal', 'playlist_list_page_input', state.page, state.totalPages)
-                );
-                return;
-            case 'playlist_list_open_modal':
-                await interaction.showModal(
-                    buildSearchModal(
-                        'playlist_list_modal',
-                        'Search Playlists',
-                        'playlist_list_search_input',
-                        'Playlist Name',
-                        'Enter a partial playlist name...'
-                    )
-                );
-                return;
-            default:
-                return;
-        }
+        await renderPlaylistList(interaction, state.searchTerm, 1, newSortField, newSortDirection);
+        return;
     }
 
-    await renderPlaylistList(interaction, state.searchTerm, newPage, newSortField, newSortDirection);
+    if (interaction.customId === 'playlist_list_open_modal') {
+        await interaction.showModal(
+            buildSearchModal(
+                'playlist_list_modal',
+                'Search Playlists',
+                'playlist_list_search_input',
+                'Playlist Name',
+                'Enter a partial playlist name...'
+            )
+        );
+        return;
+    }
+
+    const pageResult = await handlePaginationButton(interaction, PREFIX, state);
+    if (pageResult.handled && pageResult.page !== undefined) {
+        await renderPlaylistList(interaction, state.searchTerm, pageResult.page, currentSortField, currentSortDirection);
+    }
 }
 
 export async function handlePlaylistListSelect(interaction: StringSelectMenuInteraction) {
+    if (!playlistListStore.getState(interaction)) {
+        await dismissExpiredTable(interaction);
+        return;
+    }
+
     const selectedPlaylistId = interaction.values[0];
     if (!selectedPlaylistId) return;
     await playPlaylistByIdentifier(interaction, selectedPlaylistId);
 }
 
 export async function handlePlaylistListModal(interaction: ModalSubmitInteraction) {
-    const state = getState<PlaylistSortField>(global.playlistListStates, interaction);
+    const state = playlistListStore.getState(interaction);
+    if (!state) {
+        await dismissExpiredTable(interaction);
+        return;
+    }
 
-    if (interaction.customId === 'playlist_list_page_modal') {
-        if (!state) {
-            await interaction.reply({ content: "No active playlist list. Use /playlist list to start one.", ephemeral: true });
-            return;
+    const sortField = state.sortField ?? 'playlist_id';
+    const sortDirection = state.sortDirection ?? 'ASC';
+
+    const modalResult = await handlePageJumpModal(interaction, PREFIX, state);
+    if (modalResult.handled) {
+        if (modalResult.page !== undefined) {
+            await renderPlaylistList(interaction, state.searchTerm, modalResult.page, sortField, sortDirection);
         }
-
-        const rawPage = interaction.fields.getTextInputValue('playlist_list_page_input').trim();
-        if (!/^\d+$/.test(rawPage)) {
-            await interaction.reply({ content: "Please enter a valid positive page number.", ephemeral: true });
-            return;
-        }
-
-        const targetPage = Number.parseInt(rawPage, 10);
-        if (targetPage < 1) {
-            await interaction.reply({ content: "Please enter a valid positive page number.", ephemeral: true });
-            return;
-        }
-
-        await renderPlaylistList(interaction, state.searchTerm, targetPage, state.sortField, state.sortDirection);
         return;
     }
 
     const searchTerm = interaction.fields.getTextInputValue('playlist_list_search_input').trim() || null;
-    const sortField = state?.sortField ?? 'playlist_id';
-    const sortDirection = state?.sortDirection ?? 'ASC';
-
     await renderPlaylistList(interaction, searchTerm, 1, sortField, sortDirection);
 }

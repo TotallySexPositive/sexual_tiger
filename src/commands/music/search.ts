@@ -8,25 +8,24 @@ import type {
 } from 'discord.js';
 import * as DAL from "../../dal";
 import {
-    buildPageJumpModal,
-    buildPaginationRow,
     buildSearchModal,
     buildSelectRow,
     buildSortRow,
-    buildTableContent,
-    getState,
-    sendOrUpdatePaginatedMessage,
+    dismissExpiredTable,
+    getOrCreateTableStore,
+    handlePageJumpModal,
+    handlePaginationButton,
+    renderPaginatedTable,
     truncateText,
 } from "../../table_ui";
-import type { PaginatedInteraction, SortButtonConfig, SortDirection, TableState } from "../../table_ui";
+import type { PaginatedInteraction, SortButtonConfig, SortDirection } from "../../table_ui";
 import { playSongByIdentifier } from "./play";
+
+const PREFIX = 'search';
 
 type SortField = 'song_id' | 'name' | 'duration' | 'num_plays';
 
-declare const global: any;
-if (!global.searchStates) {
-    global.searchStates = new Map<string, TableState<SortField>>();
-}
+const searchStore = getOrCreateTableStore<SortField>(PREFIX);
 
 const DEFAULT_SORT_DIRECTION: Record<SortField, SortDirection> = {
     song_id: 'ASC',
@@ -83,46 +82,47 @@ async function renderSearch(
     sortDirection: SortDirection
 ) {
     const songs = getSearchResults(searchTerm, sortField, sortDirection);
-    const { content: tableContent, page: clampedPage, totalPages, displayedItems } = buildTableContent(
-        songs,
+
+    await renderPaginatedTable<any, SortField>({
+        interaction,
+        store: searchStore,
+        prefix: PREFIX,
+        items: songs,
         page,
-        TABLE_OPTIONS,
-        song => ({
+        tableOptions: TABLE_OPTIONS,
+        mapRow: song => ({
             song_id: song.song_id,
             name: truncateText(song.name ?? ""),
             duration: song.duration ?? 0,
             num_plays: song.num_plays ?? 0,
-        })
-    );
+        }),
+        buildExtraRows: displayedItems => {
+            const extraRows: ActionRowBuilder<MessageActionRowComponentBuilder>[] = [
+                buildSortRow(SORT_BUTTONS, 'search_open_modal', sortField, sortDirection),
+            ];
 
-    const components: ActionRowBuilder<MessageActionRowComponentBuilder>[] = [
-        buildPaginationRow('search', clampedPage, totalPages),
-        buildSortRow(SORT_BUTTONS, 'search_open_modal', sortField, sortDirection),
-    ];
+            if (displayedItems.length > 0) {
+                extraRows.push(
+                    buildSelectRow(
+                        'search_select',
+                        'Select a song to play...',
+                        displayedItems.map(song => ({
+                            label: song.name || `Song ${song.song_id}`,
+                            description: `ID: ${song.song_id} | ${song.duration ?? 0}s | ${song.num_plays ?? 0} plays`,
+                            value: String(song.song_id),
+                        }))
+                    )
+                );
+            }
 
-    if (displayedItems.length > 0) {
-        components.push(
-            buildSelectRow(
-                'search_select',
-                'Select a song to play...',
-                displayedItems.map(song => ({
-                    label: song.name || `Song ${song.song_id}`,
-                    description: `ID: ${song.song_id} | ${song.duration ?? 0}s | ${song.num_plays ?? 0} plays`,
-                    value: String(song.song_id),
-                }))
-            )
-        );
-    }
-
-    const state: TableState<SortField> = {
-        searchTerm,
-        page: clampedPage,
-        totalPages,
-        sortField,
-        sortDirection,
-    };
-
-    await sendOrUpdatePaginatedMessage(interaction, global.searchStates, state, tableContent, components);
+            return extraRows;
+        },
+        stateExtras: {
+            searchTerm,
+            sortField,
+            sortDirection,
+        },
+    });
 }
 
 export const data = new SlashCommandBuilder()
@@ -136,98 +136,77 @@ export async function execute(interaction: ChatInputCommandInteraction) {
 }
 
 export async function handleSearchButton(interaction: ButtonInteraction) {
-    const state = getState<SortField>(global.searchStates, interaction);
-
+    const state = searchStore.getState(interaction);
     if (!state) {
-        await interaction.reply({ content: "No active search. Use /search to start one.", ephemeral: true });
+        await dismissExpiredTable(interaction);
         return;
     }
 
-    let newPage = state.page;
-    let newSortField = state.sortField;
-    let newSortDirection = state.sortDirection;
+    const currentSortField = state.sortField ?? 'song_id';
+    const currentSortDirection = state.sortDirection ?? 'ASC';
 
     const targetSortField = SORT_BUTTON_MAP.get(interaction.customId);
     if (targetSortField) {
-        if (state.sortField === targetSortField) {
-            newSortDirection = state.sortDirection === 'ASC' ? 'DESC' : 'ASC';
+        let newSortField = currentSortField;
+        let newSortDirection = currentSortDirection;
+        if (currentSortField === targetSortField) {
+            newSortDirection = currentSortDirection === 'ASC' ? 'DESC' : 'ASC';
         } else {
             newSortField = targetSortField;
             newSortDirection = DEFAULT_SORT_DIRECTION[targetSortField];
         }
-        newPage = 1;
-    } else {
-        switch (interaction.customId) {
-            case 'search_first':
-                newPage = 1;
-                break;
-            case 'search_prev':
-                newPage = Math.max(1, state.page - 1);
-                break;
-            case 'search_next':
-                newPage = state.page + 1;
-                break;
-            case 'search_last':
-                newPage = Number.MAX_SAFE_INTEGER;
-                break;
-            case 'search_pageinfo':
-                await interaction.showModal(
-                    buildPageJumpModal('search_page_modal', 'search_page_input', state.page, state.totalPages)
-                );
-                return;
-            case 'search_open_modal':
-                await interaction.showModal(
-                    buildSearchModal(
-                        'search_modal',
-                        'Search Songs',
-                        'search_input',
-                        'Song Name',
-                        'Enter a partial song name...'
-                    )
-                );
-                return;
-            default:
-                return;
-        }
+        await renderSearch(interaction, state.searchTerm, 1, newSortField, newSortDirection);
+        return;
     }
 
-    await renderSearch(interaction, state.searchTerm, newPage, newSortField, newSortDirection);
+    if (interaction.customId === 'search_open_modal') {
+        await interaction.showModal(
+            buildSearchModal(
+                'search_modal',
+                'Search Songs',
+                'search_input',
+                'Song Name',
+                'Enter a partial song name...'
+            )
+        );
+        return;
+    }
+
+    const pageResult = await handlePaginationButton(interaction, PREFIX, state);
+    if (pageResult.handled && pageResult.page !== undefined) {
+        await renderSearch(interaction, state.searchTerm, pageResult.page, currentSortField, currentSortDirection);
+    }
 }
 
 export async function handleSearchSelect(interaction: StringSelectMenuInteraction) {
+    if (!searchStore.getState(interaction)) {
+        await dismissExpiredTable(interaction);
+        return;
+    }
+
     const selectedSongId = interaction.values[0];
     if (!selectedSongId) return;
     await playSongByIdentifier(interaction, selectedSongId);
 }
 
 export async function handleSearchModal(interaction: ModalSubmitInteraction) {
-    const state = getState<SortField>(global.searchStates, interaction);
+    const state = searchStore.getState(interaction);
+    if (!state) {
+        await dismissExpiredTable(interaction);
+        return;
+    }
 
-    if (interaction.customId === 'search_page_modal') {
-        if (!state) {
-            await interaction.reply({ content: "No active search. Use /search to start one.", ephemeral: true });
-            return;
+    const sortField = state.sortField ?? 'song_id';
+    const sortDirection = state.sortDirection ?? 'ASC';
+
+    const modalResult = await handlePageJumpModal(interaction, PREFIX, state);
+    if (modalResult.handled) {
+        if (modalResult.page !== undefined) {
+            await renderSearch(interaction, state.searchTerm, modalResult.page, sortField, sortDirection);
         }
-
-        const rawPage = interaction.fields.getTextInputValue('search_page_input').trim();
-        if (!/^\d+$/.test(rawPage)) {
-            await interaction.reply({ content: "Please enter a valid positive page number.", ephemeral: true });
-            return;
-        }
-
-        const targetPage = Number.parseInt(rawPage, 10);
-        if (targetPage < 1) {
-            await interaction.reply({ content: "Please enter a valid positive page number.", ephemeral: true });
-            return;
-        }
-
-        await renderSearch(interaction, state.searchTerm, targetPage, state.sortField, state.sortDirection);
         return;
     }
 
     const searchTerm = interaction.fields.getTextInputValue('search_input').trim() || null;
-    const sortField = state?.sortField ?? 'song_id';
-    const sortDirection = state?.sortDirection ?? 'ASC';
-
     await renderSearch(interaction, searchTerm, 1, sortField, sortDirection);
 }

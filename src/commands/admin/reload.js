@@ -1,4 +1,4 @@
-import { SlashCommandBuilder } from 'discord.js';
+import { SlashCommandBuilder, MessageFlags } from 'discord.js';
 
 const path = require("path");
 const dir = require("node-dir");
@@ -15,5 +15,5 @@ export async function execute(interaction) {
             delete require.cache[filename];
         });
     });
-    interaction.reply({ content: `Reloaded all commands.` });
+    interaction.reply({ content: `Reloaded all commands.`, flags: MessageFlags.Ephemeral });
 }

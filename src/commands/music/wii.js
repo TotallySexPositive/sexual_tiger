@@ -28,7 +28,7 @@ export async function execute(interaction) {
     } else {
         server.song_queue = [];
         server.song_queue.push(song);
-        UTIL.playAudio(interaction, vc, server);
+        UTIL.playAudio(interaction, vc, server, false);
         await interaction.deleteReply();
     }
 }
