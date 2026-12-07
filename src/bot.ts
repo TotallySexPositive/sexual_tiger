@@ -3,6 +3,8 @@ import { execute as build_table } from "./commands/admin/build_table";
 import { handleSearchButton, handleSearchSelect, handleSearchModal } from "./commands/music/search";
 import { handlePlaylistListButton, handlePlaylistListSelect, handlePlaylistListModal } from "./commands/music/playlist/list";
 import { handleQueueButton, handleQueueModal } from "./commands/music/queue";
+import { handleTestButton, handleTestModal } from "./commands/misc/test";
+import { handlePlayButton, handlePlayModal } from "./commands/music/play";
 const path = require("path");
 const fs = require("fs");
 import { Client, GatewayIntentBits, Collection, ChannelType, REST, Routes } from 'discord.js';
@@ -172,6 +174,13 @@ client.on('interactionCreate', async interaction => {
             console.error(error);
             await interaction.reply({ content: 'An error occurred.', ephemeral: true }).catch(() => {});
         }
+    } else if (interaction.isButton() && interaction.customId.startsWith('play_')) {
+        try {
+            await handlePlayButton(interaction);
+        } catch (error) {
+            console.error(error);
+            await interaction.reply({ content: 'An error occurred.', ephemeral: true }).catch(() => {});
+        }
     } else if (interaction.isStringSelectMenu() && interaction.customId.startsWith('search_')) {
         try {
             await handleSearchSelect(interaction);
@@ -200,6 +209,13 @@ client.on('interactionCreate', async interaction => {
             console.error(error);
             await interaction.reply({ content: 'An error occurred.', ephemeral: true }).catch(() => {});
         }
+    } else if (interaction.isModalSubmit() && interaction.customId.startsWith('play_')) {
+        try {
+            await handlePlayModal(interaction);
+        } catch (error) {
+            console.error(error);
+            await interaction.reply({ content: 'An error occurred.', ephemeral: true }).catch(() => {});
+        }
     } else if (interaction.isButton() && interaction.customId.startsWith('queue_')) {
         try {
             await handleQueueButton(interaction);
@@ -210,6 +226,20 @@ client.on('interactionCreate', async interaction => {
     } else if (interaction.isModalSubmit() && interaction.customId.startsWith('queue_')) {
         try {
             await handleQueueModal(interaction);
+        } catch (error) {
+            console.error(error);
+            await interaction.reply({ content: 'An error occurred.', ephemeral: true }).catch(() => {});
+        }
+    } else if (interaction.isButton() && interaction.customId.startsWith('test_')) {
+        try {
+            await handleTestButton(interaction);
+        } catch (error) {
+            console.error(error);
+            await interaction.reply({ content: 'An error occurred.', ephemeral: true }).catch(() => {});
+        }
+    } else if (interaction.isModalSubmit() && interaction.customId.startsWith('test_')) {
+        try {
+            await handleTestModal(interaction);
         } catch (error) {
             console.error(error);
             await interaction.reply({ content: 'An error occurred.', ephemeral: true }).catch(() => {});

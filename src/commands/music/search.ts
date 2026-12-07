@@ -1,22 +1,21 @@
-import { ActionRowBuilder, SlashCommandBuilder } from 'discord.js';
+import { SlashCommandBuilder } from 'discord.js';
 import type {
     ChatInputCommandInteraction,
     ButtonInteraction,
     ModalSubmitInteraction,
     StringSelectMenuInteraction,
-    MessageActionRowComponentBuilder,
 } from 'discord.js';
 import * as DAL from "../../dal";
 import {
     buildSearchModal,
-    buildSelectRow,
     buildSortRow,
     dismissExpiredTable,
+    formatSongDetails,
     getOrCreateTableStore,
     handlePageJumpModal,
     handlePaginationButton,
+    parseRowPlayButton,
     renderPaginatedTable,
-    truncateText,
 } from "../../table_ui";
 import type { PaginatedInteraction, SortButtonConfig, SortDirection } from "../../table_ui";
 import { playSongByIdentifier } from "./play";
@@ -44,17 +43,6 @@ const SORT_BUTTONS: SortButtonConfig<SortField>[] = [
 const SORT_BUTTON_MAP = new Map<string, SortField>(
     SORT_BUTTONS.map(({ customId, field }) => [customId, field])
 );
-
-const TABLE_OPTIONS = {
-    skinny: true,
-    intersectionCharacter: "+",
-    columns: [
-        { field: "song_id", name: "ID" },
-        { field: "name", name: "Name" },
-        { field: "duration", name: "Duration" },
-        { field: "num_plays", name: "Plays" }
-    ],
-};
 
 function getSearchResults(searchTerm: string | null, sortField: SortField, sortDirection: SortDirection): any[] {
     if (searchTerm && searchTerm.trim() !== "") {
@@ -89,34 +77,12 @@ async function renderSearch(
         prefix: PREFIX,
         items: songs,
         page,
-        tableOptions: TABLE_OPTIONS,
-        mapRow: song => ({
-            song_id: song.song_id,
-            name: truncateText(song.name ?? ""),
-            duration: song.duration ?? 0,
-            num_plays: song.num_plays ?? 0,
-        }),
-        buildExtraRows: displayedItems => {
-            const extraRows: ActionRowBuilder<MessageActionRowComponentBuilder>[] = [
-                buildSortRow(SORT_BUTTONS, 'search_open_modal', sortField, sortDirection),
-            ];
-
-            if (displayedItems.length > 0) {
-                extraRows.push(
-                    buildSelectRow(
-                        'search_select',
-                        'Select a song to play...',
-                        displayedItems.map(song => ({
-                            label: song.name || `Song ${song.song_id}`,
-                            description: `ID: ${song.song_id} | ${song.duration ?? 0}s | ${song.num_plays ?? 0} plays`,
-                            value: String(song.song_id),
-                        }))
-                    )
-                );
-            }
-
-            return extraRows;
-        },
+        getRowLabel: song => song.name ?? "Unknown",
+        getRowValue: song => String(song.song_id),
+        getRowDetails: formatSongDetails,
+        buildExtraRows: () => [
+            buildSortRow(SORT_BUTTONS, 'search_open_modal', sortField, sortDirection),
+        ],
         stateExtras: {
             searchTerm,
             sortField,
@@ -139,6 +105,12 @@ export async function handleSearchButton(interaction: ButtonInteraction) {
     const state = searchStore.getState(interaction);
     if (!state) {
         await dismissExpiredTable(interaction);
+        return;
+    }
+
+    const rowPlay = parseRowPlayButton(interaction, PREFIX);
+    if (rowPlay) {
+        await playSongByIdentifier(interaction, rowPlay.value);
         return;
     }
 
@@ -179,14 +151,7 @@ export async function handleSearchButton(interaction: ButtonInteraction) {
 }
 
 export async function handleSearchSelect(interaction: StringSelectMenuInteraction) {
-    if (!searchStore.getState(interaction)) {
-        await dismissExpiredTable(interaction);
-        return;
-    }
-
-    const selectedSongId = interaction.values[0];
-    if (!selectedSongId) return;
-    await playSongByIdentifier(interaction, selectedSongId);
+    await dismissExpiredTable(interaction);
 }
 
 export async function handleSearchModal(interaction: ModalSubmitInteraction) {
