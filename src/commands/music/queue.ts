@@ -7,19 +7,23 @@ import type {
 } from 'discord.js';
 import { AudioPlayerStatus } from '@discordjs/voice';
 import * as DAL from "../../dal";
+import * as UTIL from "../../utils";
 import {
     buildButtonRow,
     buildTableContent,
     dismissExpiredTable,
+    formatSongDetails,
     getOrCreateTableStore,
     handlePageJumpModal,
     handlePaginationButton,
+    parseRowPlayButton,
     renderPaginatedTable,
     truncateText,
 } from "../../table_ui";
 import type { PaginatedInteraction } from "../../table_ui";
 import type { CustomNodeJsGlobal } from "../../types/CustomNodeJsGlobal";
 import type { Server } from "../../types/Server";
+import { playSongByIdentifier } from "./play";
 
 declare const global: CustomNodeJsGlobal;
 
@@ -28,6 +32,8 @@ const PREFIX = 'queue';
 interface QueueSong {
     song_id: number;
     name: string;
+    duration?: number;
+    num_plays?: number;
     [key: string]: any;
 }
 
@@ -76,12 +82,9 @@ async function renderQueue(
         prefix: PREFIX,
         items: server.song_queue as unknown as QueueSong[],
         page,
-        tableOptions: TABLE_OPTIONS,
-        mapRow: (song, idx) => ({
-            pos: String(idx + 1),
-            song_id: String(song.song_id),
-            name: truncateText(song.name ?? ""),
-        }),
+        getRowLabel: (song, idx) => `${idx + 1}. ${song.name ?? "Unknown"}`,
+        getRowValue: song => String(song.song_id),
+        getRowDetails: formatSongDetails,
         buildExtraRows: () => [buildControlRow(server)],
         emptyContent: "There are no songs in the queue.",
         emptyUpdateContent: "The queue is now empty.",
@@ -162,6 +165,26 @@ export async function handleQueueButton(interaction: ButtonInteraction) {
         return interaction.reply({ content: "This command can only be used in a server.", flags: MessageFlags.Ephemeral });
     }
 
+    const rowPlay = parseRowPlayButton(interaction, PREFIX);
+    if (rowPlay) {
+        const vc = (interaction.member as GuildMember | null)?.voice?.channel;
+        if (!vc) {
+            return interaction.reply({
+                content: "You must be in a Voice Channel, I'm not gonna play this shit for no one.",
+                flags: MessageFlags.Ephemeral,
+            });
+        }
+
+        if (rowPlay.index < server.song_queue.length) {
+            server.song_queue = server.song_queue.slice(rowPlay.index);
+            await interaction.deferUpdate();
+            UTIL.playAudio(interaction, vc, server);
+        } else {
+            await playSongByIdentifier(interaction, rowPlay.value);
+        }
+        return;
+    }
+
     const customId = interaction.customId;
 
     // ── Play/Pause ───────────────────────────────────────────────────────────
@@ -182,7 +205,7 @@ export async function handleQueueButton(interaction: ButtonInteraction) {
         if (!server.audioPlayer) {
             return interaction.reply({ content: "Nothing is playing.", flags: MessageFlags.Ephemeral });
         }
-        server.audioPlayer.stop();
+        server.audioPlayer.stop(true);
         return renderQueue(interaction, server, state.page);
     }
 

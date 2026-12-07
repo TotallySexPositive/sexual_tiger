@@ -10,7 +10,7 @@ const { Octokit } = require("@octokit/rest");
 const mdt = require("markdown-table");
 const probe = require('node-ffprobe');
 const recursive = require("recursive-readdir");
-import { PermissionsBitField, EmbedBuilder } from 'discord.js';
+import { PermissionsBitField, EmbedBuilder, MessageFlags } from 'discord.js';
 import {
     joinVoiceChannel,
     createAudioPlayer,
@@ -41,6 +41,11 @@ async function playAudio(interaction, voiceChannel, server, shouldDisplay = true
     try {
         await entersState(connection, VoiceConnectionStatus.Ready, 5000);
 
+        if (server.audioPlayer) {
+            server.audioPlayer.removeAllListeners();
+            server.audioPlayer.stop(true);
+        }
+
         const player = createAudioPlayer();
         connection.subscribe(player);
 
@@ -51,22 +56,26 @@ async function playAudio(interaction, voiceChannel, server, shouldDisplay = true
     } catch (error) {
         console.error('Voice join failed:', error);
         connection.destroy();
-        if (interaction.deferred || interaction.replied) {
-            await interaction.editReply({ content: "Failed to join voice channel.", ephemeral: true });
+        if (interaction.isMessageComponent?.() && interaction.deferred) {
+            await interaction.followUp({ content: "Failed to join voice channel.", flags: MessageFlags.Ephemeral });
+        } else if (interaction.deferred || interaction.replied) {
+            await interaction.editReply({ content: "Failed to join voice channel." });
         } else {
-            await interaction.reply({ content: "Failed to join voice channel.", ephemeral: true });
+            await interaction.reply({ content: "Failed to join voice channel.", flags: MessageFlags.Ephemeral });
         }
     }
 }
 
 function playNextSong(server, voiceChannel, shouldDisplay = true) {
-    if (!server.audioPlayer) return;
+    const player = server.audioPlayer;
+    if (!player) return;
 
     const song = server.repeat && server.current_song
         ? server.current_song
         : server.song_queue.shift();
 
     if (!song) {
+        server.current_song = null;
         if (!server.maintain_presence) {
             server.voiceConnection?.destroy();
         }
@@ -89,15 +98,13 @@ function playNextSong(server, voiceChannel, shouldDisplay = true) {
     const volume = song.is_clip ? server.clip_volume : server.volume;
     resource.volume?.setVolume(volume);
 
-    server.audioPlayer.play(resource);
+    player.play(resource);
 
-    const checkFinish = setInterval(() => {
-        if (server.audioPlayer.state.status === AudioPlayerStatus.Idle) {
-            clearInterval(checkFinish);
-            DAL.incrementNumPlays(song.song_id);
-            playNextSong(server, voiceChannel, shouldDisplay);
-        }
-    }, 100);
+    player.once(AudioPlayerStatus.Idle, () => {
+        if (server.audioPlayer !== player) return;
+        DAL.incrementNumPlays(song.song_id);
+        playNextSong(server, voiceChannel, shouldDisplay);
+    });
 }
 
 function playUrl(url, interaction, voiceChannel) {

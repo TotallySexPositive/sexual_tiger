@@ -1,6 +1,7 @@
-import { SlashCommandBuilder } from 'discord.js';
+import { SlashCommandBuilder, MessageFlags } from 'discord.js';
 
-const shuffle = require('array-shuffle');
+const _arrayShuffle = require('array-shuffle');
+const shuffle = typeof _arrayShuffle === 'function' ? _arrayShuffle : _arrayShuffle.default;
 import * as DAL from "../../dal";
 import * as UTIL from "../../utils";
 
@@ -12,28 +13,51 @@ export const data = new SlashCommandBuilder()
         .setDescription('Playlist name or ID to shuffle and play. Omit to shuffle current queue.')
         .setRequired(false));
 
+export async function shufflePlaylistByIdentifier(interaction, playlist_identifier) {
+    const server = global.servers.get(interaction.guildId);
+    if (!server) {
+        return interaction.reply({ content: "This command can only be used in a server.", flags: MessageFlags.Ephemeral });
+    }
+
+    const vc = interaction.member?.voice?.channel;
+    if (!vc) {
+        return interaction.reply({ content: "You must be in a Voice Channel, I'm not gonna play this shit for no one.", flags: MessageFlags.Ephemeral });
+    }
+
+    const { err, songs } = DAL.getSongsByPlaylistIdentifier(playlist_identifier);
+
+    if (err) {
+        return interaction.reply({ content: "Unknown error occured while fetching playlist songs.", flags: MessageFlags.Ephemeral });
+    } else if (songs === undefined || songs.length == 0) {
+        return interaction.reply({ content: "This playlist has no songs, you suck as a DJ.", flags: MessageFlags.Ephemeral });
+    }
+
+    server.song_queue = shuffle(songs);
+    if (interaction.isMessageComponent?.()) {
+        await interaction.deferUpdate();
+    } else {
+        await interaction.reply({ content: "Shuffled and playing playlist.", flags: MessageFlags.Ephemeral });
+    }
+    UTIL.playAudio(interaction, vc, server);
+}
+
 export async function execute(interaction) {
-    var server = global.servers.get(interaction.guildId);
-    let vc = interaction.member.voice.channel;
-    let playlist_identifier = interaction.options.getString('playlist');
+    const server = global.servers.get(interaction.guildId);
+    const vc = interaction.member?.voice?.channel;
+    const playlist_identifier = interaction.options.getString('playlist');
+
+    if (playlist_identifier) {
+        return shufflePlaylistByIdentifier(interaction, playlist_identifier);
+    }
+
+    if (!server) {
+        return interaction.reply({ content: "This command can only be used in a server.", flags: MessageFlags.Ephemeral });
+    }
 
     if (!vc) {
-        return interaction.reply({ content: "You must be in a Voice Channel, I'm not gonna play this shit for no one.", ephemeral: true });
+        return interaction.reply({ content: "You must be in a Voice Channel, I'm not gonna play this shit for no one.", flags: MessageFlags.Ephemeral });
     }
 
-    if (!playlist_identifier) {
-        server.song_queue = shuffle(server.song_queue);
-        return interaction.reply("Shuffled the remaining songs in the queue.");
-    } else {
-        let { err, songs } = DAL.getSongsByPlaylistIdentifier(playlist_identifier);
-
-        if (err) {
-            return interaction.reply({ content: "Unknown error occured while fetching playlist songs.", ephemeral: true });
-        } else if (songs === undefined || songs.length == 0) {
-            return interaction.reply({ content: "This playlist has no songs, you suck as a DJ.", ephemeral: true });
-        }
-
-        server.song_queue = shuffle(songs);
-        UTIL.playAudio(interaction, vc, server);
-    }
+    server.song_queue = shuffle(server.song_queue);
+    return interaction.reply("Shuffled the remaining songs in the queue.");
 }

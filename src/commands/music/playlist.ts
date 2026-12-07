@@ -28,8 +28,8 @@ export const data = new SlashCommandBuilder()
         .addStringOption(opt => opt.setName('songs').setDescription('Song IDs/names (comma separated)').setRequired(true)))
     .addSubcommand(sub => sub
         .setName('list')
-        .setDescription("Search for playlists in the database.")
-        .addStringOption(opt => opt.setName('playlist').setDescription('Playlist name to search for (partial match)').setRequired(false)))
+        .setDescription("List playlists, or list songs in a playlist by ID.")
+        .addStringOption(opt => opt.setName('playlist').setDescription('Playlist ID to list songs, or partial name to search playlists').setRequired(false)))
     .addSubcommand(sub => sub
         .setName('delete')
         .setDescription("Delete a playlist by ID or name.")
