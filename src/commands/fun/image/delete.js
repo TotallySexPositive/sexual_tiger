@@ -1,6 +1,6 @@
 const path  = require("path");
 const fs    = require("fs");
-import * as DAL from "./dal";
+// import * as DAL from "dal.js";
 import * as UTIL from "./utils.js";
 
 exports.run = (client, message, args) => {
