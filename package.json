@@ -56,7 +56,6 @@
     "request": "^2.88.2",
     "sanitize-filename": "^1.6.5",
     "validator": "^13.15.35",
-    "xkcd-api": "^1.2.0",
     "yargs-parser": "^22.0.0",
     "youtube-dl-exec": "^3.1.19",
     "ytdl-core": "^4.11.5",
