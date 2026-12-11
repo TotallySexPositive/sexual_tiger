@@ -55,7 +55,6 @@
     "recursive-readdir": "^2.2.3",
     "request": "^2.88.2",
     "sanitize-filename": "^1.6.5",
-    "uberduck-api": "^1.2.2",
     "validator": "^13.15.35",
     "xkcd-api": "^1.2.0",
     "yargs-parser": "^22.0.0",
