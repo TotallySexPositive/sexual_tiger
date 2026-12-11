@@ -53,7 +53,6 @@
     "randomstring": "^1.3.2",
     "read-chunk": "^5.0.0",
     "recursive-readdir": "^2.2.3",
-    "request": "^2.88.2",
     "sanitize-filename": "^1.6.5",
     "validator": "^13.15.35",
     "yargs-parser": "^22.0.0",
@@ -74,5 +73,14 @@
     "start": "node built/bot.js",
     "watch": "tsc -p tsconfig.json -w",
     "test": "mocha -r ts-node/register \"test/**/*.spec.ts\""
+  },
+  "allowScripts": {
+    "@discordjs/opus@0.11.0": true,
+    "better-sqlite3@13.2.0": true,
+    "bufferutil@4.2.0": true,
+    "msedge-tts@2.1.1": true,
+    "puppeteer@25.19.0": true,
+    "youtube-dl-exec@3.1.20": true,
+    "zlib-sync@0.1.10": true
   }
 }
