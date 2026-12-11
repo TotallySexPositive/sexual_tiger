@@ -35,7 +35,6 @@
     "array-shuffle": "^4.1.0",
     "asciitable": "0.0.7",
     "assign-deep": "^1.0.1",
-    "better-queue": "^3.8.12",
     "better-sqlite3": "^13.2.0",
     "bufferutil": "^4.2.0",
     "discord.js": "^14.28.1",
