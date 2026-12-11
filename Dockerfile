@@ -19,10 +19,6 @@ RUN apk add --no-cache \
 # BuildKit cache
 RUN --mount=type=cache,target=/root/.npm npm ci
 
-# Patch dependency once
-RUN sed -i '1 s/./\/\/&/' node_modules/google-tts-api/dist/getAudioUrl.d.ts
-
-
 # ---------------------
 # Build
 # ---------------------
