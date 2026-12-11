@@ -4,9 +4,11 @@ import { handleSearchButton, handleSearchSelect, handleSearchModal } from "./com
 import { handlePlaylistListButton, handlePlaylistListSelect, handlePlaylistListModal } from "./commands/music/playlist/list";
 import { handleQueueButton, handleQueueModal } from "./commands/music/queue";
 import { handlePlayButton, handlePlayModal } from "./commands/music/play";
+import { handleDownloadButton, handleDownloadModal } from "./commands/music/download";
+import { handleVolumeButton, handleVolumeModal } from "./commands/music/volume";
 const path = require("path");
 const fs = require("fs");
-import { Client, GatewayIntentBits, Collection, ChannelType, REST, Routes } from 'discord.js';
+import { Client, GatewayIntentBits, Collection, ChannelType, MessageFlags, REST, Routes } from 'discord.js';
 const Sanitize = require('sanitize-filename');
 const auth = require(path.resolve('auth.json'));
 const config = require(path.resolve('configure.json'));
@@ -135,7 +137,7 @@ loadSlashCommands();
 
 client.on('clientReady', async () => {
     console.log(`Logged in as ${client.user?.tag}`);
-    client.user?.setPresence({ activities: [{ name: 'pick up sticks.' }] });
+    UTIL.resetPresence(client);
 
     await registerSlashCommands();
 
@@ -228,6 +230,34 @@ client.on('interactionCreate', async interaction => {
         } catch (error) {
             console.error(error);
             await interaction.reply({ content: 'An error occurred.', ephemeral: true }).catch(() => {});
+        }
+    } else if (interaction.isButton() && interaction.customId.startsWith('download_')) {
+        try {
+            await handleDownloadButton(interaction);
+        } catch (error) {
+            console.error(error);
+            await interaction.reply({ content: 'An error occurred.', ephemeral: true }).catch(() => {});
+        }
+    } else if (interaction.isModalSubmit() && interaction.customId.startsWith('download_')) {
+        try {
+            await handleDownloadModal(interaction);
+        } catch (error) {
+            console.error(error);
+            await interaction.reply({ content: 'An error occurred.', ephemeral: true }).catch(() => {});
+        }
+    } else if (interaction.isButton() && interaction.customId.startsWith('volume_')) {
+        try {
+            await handleVolumeButton(interaction);
+        } catch (error) {
+            console.error(error);
+            await interaction.reply({ content: 'An error occurred.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+    } else if (interaction.isModalSubmit() && interaction.customId.startsWith('volume_')) {
+        try {
+            await handleVolumeModal(interaction);
+        } catch (error) {
+            console.error(error);
+            await interaction.reply({ content: 'An error occurred.', flags: MessageFlags.Ephemeral }).catch(() => {});
         }
     }
 });

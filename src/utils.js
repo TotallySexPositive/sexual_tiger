@@ -20,6 +20,22 @@ import {
     VoiceConnectionStatus
 } from '@discordjs/voice';
 
+const DEFAULT_ACTIVITY_NAME = 'pick up sticks.';
+
+function resetPresence(client) {
+    client?.user?.setPresence({ activities: [{ name: DEFAULT_ACTIVITY_NAME }] });
+}
+
+function applyServerVolume(server) {
+    if (!server?.audioPlayer) return false;
+    const state = server.audioPlayer.state;
+    if (state.status !== AudioPlayerStatus.Idle && state.resource?.volume) {
+        state.resource.volume.setVolume(server.volume);
+        return true;
+    }
+    return false;
+}
+
 var isInt = function (value) {
     var er = /^-?[0-9]+$/;
     return er.test(value);
@@ -77,9 +93,12 @@ function playNextSong(server, voiceChannel, shouldDisplay = true) {
     if (!song) {
         server.current_song = null;
         if (!server.maintain_presence) {
-            server.voiceConnection?.destroy();
+            if (server.voiceConnection && server.voiceConnection.state?.status !== VoiceConnectionStatus.Destroyed) {
+                server.voiceConnection.destroy();
+            }
+            server.voiceConnection = undefined;
         }
-        voiceChannel.guild.client.user?.setPresence({ activities: [{ name: 'pick up sticks.' }] });
+        resetPresence(voiceChannel.guild.client);
         return;
     }
 
@@ -88,7 +107,7 @@ function playNextSong(server, voiceChannel, shouldDisplay = true) {
     if (shouldDisplay) {
         voiceChannel.guild.client.user?.setPresence({ activities: [{ name: `🎵 ${song.name}` }] });
     } else {
-        voiceChannel.guild.client.user?.setPresence({ activities: [{ name: 'pick up sticks.' }] });
+        resetPresence(voiceChannel.guild.client);
     }
 
     const resource = createAudioResource(
@@ -128,8 +147,13 @@ function playUrl(url, interaction, voiceChannel) {
 
         player.on(AudioPlayerStatus.Idle, () => {
             if (!server.maintain_presence) {
-                server.current_song = undefined;
-                connection.destroy();
+                server.current_song = null;
+                if (connection.state?.status !== VoiceConnectionStatus.Destroyed) {
+                    connection.destroy();
+                }
+                if (server.voiceConnection === connection) {
+                    server.voiceConnection = undefined;
+                }
             }
         });
     }).catch(reason => {
@@ -209,7 +233,11 @@ var processAudioFile = function (file_path, url, message, cb) {
                         console.log(err);
                     }
                 })
-                cb(undefined, `The song ID: ${info.lastInsertRowid}  Name: ${cleaned_file_name} has been added, You're the DJ ${message.author.username}!`);
+                cb(
+                    undefined,
+                    `The song ID: ${info.lastInsertRowid}  Name: ${cleaned_file_name} has been added, You're the DJ ${message.author.username}!`,
+                    { song_id: Number(info.lastInsertRowid), name: cleaned_file_name }
+                );
             }
         }
     });
@@ -493,6 +521,9 @@ let splitTable = function (table, maxChars) {
     return chunks;
 }
 
+module.exports.DEFAULT_ACTIVITY_NAME = DEFAULT_ACTIVITY_NAME;
+module.exports.resetPresence = resetPresence;
+module.exports.applyServerVolume = applyServerVolume;
 module.exports.isInt = isInt;
 module.exports.isAdmin = isAdmin;
 module.exports.playAudio = playAudio;
@@ -509,6 +540,9 @@ module.exports.updateCommandList = updateCommandList;
 module.exports.updateMembersList = updateMembersList;
 module.exports.splitTable = splitTable;
 
+export { DEFAULT_ACTIVITY_NAME };
+export { resetPresence };
+export { applyServerVolume };
 export { isInt };
 export { isAdmin };
 export { playAudio };

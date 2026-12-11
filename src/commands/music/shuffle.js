@@ -41,6 +41,10 @@ export async function shufflePlaylistByIdentifier(interaction, playlist_identifi
     UTIL.playAudio(interaction, vc, server);
 }
 
+export function shuffleQueue(server) {
+    server.song_queue = shuffle(server.song_queue);
+}
+
 export async function execute(interaction) {
     const server = global.servers.get(interaction.guildId);
     const vc = interaction.member?.voice?.channel;
@@ -58,6 +62,6 @@ export async function execute(interaction) {
         return interaction.reply({ content: "You must be in a Voice Channel, I'm not gonna play this shit for no one.", flags: MessageFlags.Ephemeral });
     }
 
-    server.song_queue = shuffle(server.song_queue);
+    shuffleQueue(server);
     return interaction.reply("Shuffled the remaining songs in the queue.");
 }
