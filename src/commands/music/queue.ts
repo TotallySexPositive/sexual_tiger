@@ -24,6 +24,7 @@ import type { PaginatedInteraction } from "../../table_ui";
 import type { CustomNodeJsGlobal } from "../../types/CustomNodeJsGlobal";
 import type { Server } from "../../types/Server";
 import { playSongByIdentifier } from "./play";
+import { shuffleQueue } from "./shuffle";
 
 declare const global: CustomNodeJsGlobal;
 
@@ -62,6 +63,11 @@ function buildControlRow(server: Server): ActionRowBuilder<ButtonBuilder> {
             customId: `${PREFIX}_skip`,
             label: '⏭ Skip',
             style: ButtonStyle.Danger,
+        },
+        {
+            customId: `${PREFIX}_shuffle`,
+            label: '🔀 Shuffle',
+            style: ButtonStyle.Primary,
         },
         {
             customId: `${PREFIX}_clear`,
@@ -207,6 +213,12 @@ export async function handleQueueButton(interaction: ButtonInteraction) {
         }
         server.audioPlayer.stop(true);
         return renderQueue(interaction, server, state.page);
+    }
+
+    // ── Shuffle ──────────────────────────────────────────────────────────────
+    if (customId === `${PREFIX}_shuffle`) {
+        shuffleQueue(server);
+        return renderQueue(interaction, server, 1);
     }
 
     // ── Clear ────────────────────────────────────────────────────────────────

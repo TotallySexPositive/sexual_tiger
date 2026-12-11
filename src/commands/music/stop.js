@@ -1,4 +1,6 @@
 import { SlashCommandBuilder, MessageFlags } from 'discord.js';
+import { VoiceConnectionStatus } from '@discordjs/voice';
+import * as UTIL from '../../utils';
 
 
 export const data = new SlashCommandBuilder()
@@ -19,11 +21,19 @@ export async function execute(interaction) {
 
     if (server.voiceConnection != null) {
         server.song_queue.length = 0;
+        server.current_song = null;
         if (server.audioPlayer === undefined) {
+            UTIL.resetPresence(interaction.client);
             await interaction.reply({ content: "No audio is playing. You must be hearing things.", flags: MessageFlags.Ephemeral });
         } else {
-            server.audioPlayer.stop();
-            server.voiceConnection.destroy();
+            server.audioPlayer.removeAllListeners();
+            server.audioPlayer.stop(true);
+            server.audioPlayer = undefined;
+            if (server.voiceConnection.state?.status !== VoiceConnectionStatus.Destroyed) {
+                server.voiceConnection.destroy();
+            }
+            server.voiceConnection = undefined;
+            UTIL.resetPresence(interaction.client);
             await interaction.reply({ content: "Stopped.", flags: MessageFlags.Ephemeral });
         }
     } else {

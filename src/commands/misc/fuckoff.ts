@@ -1,5 +1,7 @@
 import { SlashCommandBuilder, MessageFlags } from 'discord.js';
 import type { ChatInputCommandInteraction } from 'discord.js';
+import { VoiceConnectionStatus } from '@discordjs/voice';
+import * as UTIL from "../../utils";
 import { CustomNodeJsGlobal } from "../../types/CustomNodeJsGlobal";
 declare const global: CustomNodeJsGlobal;
 
@@ -17,8 +19,17 @@ export async function execute(interaction: ChatInputCommandInteraction) {
 
     if (server.voiceConnection != null) {
         server.song_queue.length = 0;
-        server.audioPlayer?.stop();
-        server.voiceConnection.destroy();
+        server.current_song = null;
+        if (server.audioPlayer) {
+            server.audioPlayer.removeAllListeners();
+            server.audioPlayer.stop(true);
+            server.audioPlayer = undefined;
+        }
+        if (server.voiceConnection.state?.status !== VoiceConnectionStatus.Destroyed) {
+            server.voiceConnection.destroy();
+        }
+        server.voiceConnection = undefined;
+        UTIL.resetPresence(interaction.client);
         await interaction.reply(":cry:");
     } else {
         await interaction.reply({ content: "No, You Fuck Off!", flags: MessageFlags.Ephemeral });
