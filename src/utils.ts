@@ -492,6 +492,8 @@ export function getFileSizeInMegaBytes(file: string): number {
     return file_size_in_mb;
 }
 
+const lastImageByTag = new Map<string, number>();
+
 export async function postRandomImageByTag(
     interaction: ChatInputCommandInteraction,
     tag_name: string
@@ -514,7 +516,10 @@ export async function postRandomImageByTag(
         return;
     }
 
-    const { err, image } = DAL.getRandomImageByTag(tag.tag_id);
+    const tagKey = tag.name.toLowerCase();
+    const lastImageId = lastImageByTag.get(tagKey);
+
+    const { err, image } = DAL.getRandomImageByTag(tag.tag_id, lastImageId);
     if (err) {
         console.log(err);
         await replyError('Crashed finding image');
@@ -530,6 +535,8 @@ export async function postRandomImageByTag(
         await replyError('Hashed image directory is not configured.');
         return;
     }
+
+    lastImageByTag.set(tagKey, image.image_id);
 
     const file = path.resolve(hashedImageDir, image.hash_id + image.extension);
     let postId: string | undefined;
