@@ -40,8 +40,14 @@ export async function execute(interaction: ChatInputCommandInteraction) {
                             console.log("Crashed while deleting image with no more tags", i_result.err);
                             return interaction.reply({ content: `Tags have been updated but most likely there is an orphaned image, ${image.hash_id}` });
                         } else if (i_result.info.changes === 1) {
-                            let file_path = path.resolve(global.image_dirs.get('hashed'), image.hash_id + image.extension);
-                            let trash_path = path.resolve(global.image_dirs.get('trash'), image.hash_id + image.extension);
+                            let hashed =global.image_dirs.get('hashed');
+                            let trash = global.image_dirs.get('trash');
+                            if (hashed === undefined || trash === undefined)
+                            {
+                                return interaction.reply({ content: `Failed to move image, undefined dir -> HashedDir: ${hashed}, TrashDir: ${trash}`})
+                            }
+                            let file_path = path.resolve(hashed, image.hash_id + image.extension);
+                            let trash_path = path.resolve(trash, image.hash_id + image.extension);
                             fs.rename(file_path, trash_path, (err) => {
                                 if (err) {
                                     console.log(`Failed to move deleted image, ${file_path} to ${trash_path}`);

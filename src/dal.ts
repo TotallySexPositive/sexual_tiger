@@ -3,7 +3,9 @@ import validator from 'validator';
 
 // --- Row & Domain Types ---
 
-export interface Song {
+// --- Row & Domain Types ---
+
+export interface SongRow {
     song_id: number;
     name: string;
     hash_id: string;
@@ -15,6 +17,8 @@ export interface Song {
     duration: number | null;
     added_by: string | number;
 }
+
+export type Song = SongRow;
 
 export interface SongListItem {
     song_id: number;
@@ -82,11 +86,6 @@ export type DalResult<K extends string, V> = {
 } & Record<K, V | undefined>;
 
 export type RunDalResult = DalResult<'info', Database.RunResult>;
-
-declare global {
-    // eslint-disable-next-line no-var
-    var clip_length: number;
-}
 
 // --- Constants ---
 
