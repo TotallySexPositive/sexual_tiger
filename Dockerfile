@@ -1,21 +1,22 @@
 # ---------------------
 # Dependencies
 # ---------------------
-FROM node:lts-alpine AS deps
+FROM node:26-trixie-slim AS deps
 
 WORKDIR /usr/src/app
 
-COPY package*.json ./
-
-RUN apk add --no-cache \
+# Native build tools for @discordjs/opus, bufferutil, zlib-sync, better-sqlite3
+RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     make \
     g++ \
-    autoconf \
-    automake \
-    libtool
+    && rm -rf /var/lib/apt/lists/*
 
-# BuildKit cache
+# Skip downloading bundled Chrome during npm ci; runtime uses system chromium
+ENV PUPPETEER_SKIP_DOWNLOAD=true
+
+COPY package*.json ./
+
 RUN --mount=type=cache,target=/root/.npm npm ci
 
 # ---------------------
@@ -28,38 +29,39 @@ WORKDIR /usr/src/app
 COPY tsconfig.json ./
 COPY src ./src
 
-RUN npm run build
-
-# Remove dev dependencies from existing install
-RUN npm prune --omit=dev
-
+RUN npm run build && npm prune --omit=dev
 
 # ---------------------
 # Runtime
 # ---------------------
-FROM node:lts-alpine
+FROM node:26-trixie-slim
 
 ENV NODE_ENV=production
+ENV PATH="/opt/venv/bin:$PATH"
+ENV PUPPETEER_SKIP_DOWNLOAD=true
+ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
 
 WORKDIR /usr/src/app
 
-RUN apk add --no-cache \
+# python3 + venv: ffmpeg-normalize & youtube-dl-exec (yt-dlp)
+# ffmpeg: audio playback & normalization
+# chromium + fonts-liberation: puppeteer runtime without root cache issues
+RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
-    py3-pip \
-    ffmpeg && \
-    python3 -m venv /opt/venv && \
-    /opt/venv/bin/pip install --no-cache-dir ffmpeg-normalize
+    python3-venv \
+    ffmpeg \
+    chromium \
+    fonts-liberation \
+    ca-certificates \
+    && python3 -m venv /opt/venv \
+    && /opt/venv/bin/pip install --no-cache-dir ffmpeg-normalize \
+    && rm -rf /var/lib/apt/lists/*
 
-ENV PATH="/opt/venv/bin:$PATH"
-
-COPY --from=builder /usr/src/app/node_modules ./node_modules
-COPY --from=builder /usr/src/app/built ./built
-
+COPY --chown=node:node --from=builder /usr/src/app/node_modules ./node_modules
+COPY --chown=node:node --from=builder /usr/src/app/built ./built
 COPY --chown=node:node package*.json ./
 COPY --chown=node:node build.sql ./
 
-RUN chown -R node:node /usr/src/app
-
 USER node
 
-CMD ["npm", "run", "start"]
+CMD ["node", "built/bot.js"]
