@@ -762,7 +762,18 @@ export const deleteImageById = (image_id: number | string): RunDalResult => {
     }
 };
 
-export const getRandomImageByTag = (tag_id: number | string): DalResult<'image', ImageRecord> => {
+export const getRandomImageByTag = (
+    tag_id: number | string,
+    exclude_image_id?: number
+): DalResult<'image', ImageRecord> => {
+    const filteredQuery = `
+        SELECT ${IMAGE_FIELDS}
+        FROM ${IMAGE_TABLE}
+        JOIN ${IMAGE_TAG_TABLE} USING (image_id)
+        WHERE tag_id = ? AND ${IMAGE_TABLE}.image_id != ?
+        ORDER BY RANDOM()
+        LIMIT 1
+    `;
     const query = `
         SELECT ${IMAGE_FIELDS}
         FROM ${IMAGE_TABLE}
@@ -772,6 +783,12 @@ export const getRandomImageByTag = (tag_id: number | string): DalResult<'image',
         LIMIT 1
     `;
     try {
+        if (exclude_image_id !== undefined) {
+            const img = DB.prepare(filteredQuery).get(tag_id, exclude_image_id) as ImageRecord | undefined;
+            if (img !== undefined) {
+                return { err: undefined, image: img };
+            }
+        }
         const img = DB.prepare(query).get(tag_id) as ImageRecord | undefined;
         return { err: undefined, image: img };
     } catch (err: unknown) {
