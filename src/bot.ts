@@ -6,6 +6,11 @@ import { handleQueueButton, handleQueueModal } from "./commands/music/queue";
 import { handlePlayButton, handlePlayModal } from "./commands/music/play";
 import { handleDownloadButton, handleDownloadModal } from "./commands/music/download";
 import { handleVolumeButton, handleVolumeModal } from "./commands/music/volume";
+import {
+    handleDashboardButton,
+    handleDashboardModal,
+    handleDashboardSelect,
+} from "./commands/music/dashboard";
 const path = require("path");
 const fs = require("fs");
 import { Client, GatewayIntentBits, Collection, ChannelType, MessageFlags, REST, Routes } from 'discord.js';
@@ -255,6 +260,27 @@ client.on('interactionCreate', async interaction => {
     } else if (interaction.isModalSubmit() && interaction.customId.startsWith('volume_')) {
         try {
             await handleVolumeModal(interaction);
+        } catch (error) {
+            console.error(error);
+            await interaction.reply({ content: 'An error occurred.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+    } else if (interaction.isButton() && interaction.customId.startsWith('dash_')) {
+        try {
+            await handleDashboardButton(interaction);
+        } catch (error) {
+            console.error(error);
+            await interaction.reply({ content: 'An error occurred.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+    } else if (interaction.isStringSelectMenu() && interaction.customId.startsWith('dash_')) {
+        try {
+            await handleDashboardSelect(interaction);
+        } catch (error) {
+            console.error(error);
+            await interaction.reply({ content: 'An error occurred.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+    } else if (interaction.isModalSubmit() && interaction.customId.startsWith('dash_')) {
+        try {
+            await handleDashboardModal(interaction);
         } catch (error) {
             console.error(error);
             await interaction.reply({ content: 'An error occurred.', flags: MessageFlags.Ephemeral }).catch(() => {});

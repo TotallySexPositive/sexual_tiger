@@ -409,6 +409,7 @@ export async function execute(interaction: ChatInputCommandInteraction) {
 
     if (level !== null) {
         await volumeStore.broadcastUpdate(interaction.guildId!, payload, messageId);
+        UTIL.notifyGuildAudioStateChange(interaction.guildId!);
     }
 }
 
@@ -453,6 +454,7 @@ export async function handleVolumeButton(interaction: ButtonInteraction) {
     await interaction.update(payload);
     volumeStore.touchSession(session, interaction);
     await volumeStore.broadcastUpdate(interaction.guildId!, payload, interaction.message.id);
+    UTIL.notifyGuildAudioStateChange(interaction.guildId!);
 }
 
 export async function handleVolumeModal(interaction: ModalSubmitInteraction) {
@@ -490,11 +492,13 @@ export async function handleVolumeModal(interaction: ModalSubmitInteraction) {
         await interaction.update(payload);
         volumeStore.touchSession(session, interaction);
         await volumeStore.broadcastUpdate(interaction.guildId!, payload, interaction.message.id);
+        UTIL.notifyGuildAudioStateChange(interaction.guildId!);
     } else {
         await interaction.reply({
             content: `Set volume to ${formatVolumePercent(server.volume)}.`,
             flags: MessageFlags.Ephemeral,
         });
         await volumeStore.broadcastUpdate(interaction.guildId!, payload);
+        UTIL.notifyGuildAudioStateChange(interaction.guildId!);
     }
 }

@@ -4,6 +4,7 @@ import {
     GuildMember,
     MessageFlags,
     SlashCommandBuilder,
+    VoiceBasedChannel,
 } from 'discord.js';
 import {
     AudioPlayerStatus,
@@ -15,8 +16,9 @@ import {
     joinVoiceChannel,
 } from '@discordjs/voice';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
+import type { Server } from '../../types/Server';
 
-const VOICE_CHOICES: APIApplicationCommandOptionChoice<string>[] = [
+export const VOICE_CHOICES: APIApplicationCommandOptionChoice<string>[] = [
     // Deadpan, Dramatic & Unhinged (US)
     { name: 'Guy (Classic Default)', value: 'en-US-GuyNeural' },
     { name: 'Christopher (Deep Serious Narrator)', value: 'en-US-ChristopherNeural' },
@@ -49,7 +51,7 @@ const VOICE_CHOICES: APIApplicationCommandOptionChoice<string>[] = [
     { name: 'Yunxi (Chinese)', value: 'zh-CN-YunxiNeural' },
 ];
 
-const PITCH_CHOICES: APIApplicationCommandOptionChoice<string>[] = [
+export const PITCH_CHOICES: APIApplicationCommandOptionChoice<string>[] = [
     { name: 'Demon (-50Hz)', value: '-50Hz' },
     { name: 'Deep (-25Hz)', value: '-25Hz' },
     { name: 'Normal (+0Hz)', value: '+0Hz' },
@@ -57,7 +59,7 @@ const PITCH_CHOICES: APIApplicationCommandOptionChoice<string>[] = [
     { name: 'Chipmunk (+50Hz)', value: '+50Hz' },
 ];
 
-const SPEED_CHOICES: APIApplicationCommandOptionChoice<number>[] = [
+export const SPEED_CHOICES: APIApplicationCommandOptionChoice<number>[] = [
     { name: 'Slurred (0.5x)', value: 0.5 },
     { name: 'Slow (0.75x)', value: 0.75 },
     { name: 'Normal (1.0x)', value: 1.0 },
@@ -111,6 +113,69 @@ export const data = new SlashCommandBuilder()
             .setRequired(false)
     );
 
+export interface TtsPlaybackOptions {
+    text: string;
+    voice?: string;
+    pitch?: string;
+    rate?: number;
+    blownOut?: boolean;
+    chaos?: boolean;
+}
+
+export interface TtsPlaybackResult {
+    voice: string;
+    pitch: string;
+    rate: number;
+    blownOut: boolean;
+}
+
+export async function playTtsAudio(
+    vc: VoiceBasedChannel,
+    server: Server | undefined,
+    options: TtsPlaybackOptions
+): Promise<TtsPlaybackResult> {
+    const chaos = Boolean(options.chaos);
+    const blownOut = Boolean(options.blownOut);
+
+    const voice = chaos ? pickRandom(VOICE_CHOICES) : (options.voice || 'en-US-GuyNeural');
+    const pitch = chaos ? pickRandom(PITCH_CHOICES) : (options.pitch || '+0Hz');
+    const rate = chaos ? pickRandom(SPEED_CHOICES) : (options.rate || 1.0);
+
+    const tts = new MsEdgeTTS();
+    await tts.setMetadata(voice, OUTPUT_FORMAT.WEBM_24KHZ_16BIT_MONO_OPUS);
+
+    const { audioStream } = tts.toStream(options.text, { rate, pitch });
+
+    const connection = joinVoiceChannel({
+        channelId: vc.id,
+        guildId: vc.guild.id,
+        adapterCreator: vc.guild.voiceAdapterCreator,
+    });
+
+    await entersState(connection, VoiceConnectionStatus.Ready, 10_000);
+
+    const player = createAudioPlayer();
+    const resource = createAudioResource(audioStream, {
+        inputType: StreamType.WebmOpus,
+        inlineVolume: blownOut,
+    });
+
+    if (blownOut) {
+        resource.volume?.setVolume(6.0);
+    }
+
+    connection.subscribe(player);
+    player.play(resource);
+
+    player.once(AudioPlayerStatus.Idle, () => {
+        if (!server?.maintain_presence) {
+            connection.destroy();
+        }
+    });
+
+    return { voice, pitch, rate, blownOut };
+}
+
 export async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
     if (!interaction.guildId || !(interaction.member instanceof GuildMember)) {
         await interaction.reply({
@@ -125,9 +190,9 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
     const blownOut = interaction.options.getBoolean('blown_out') || false;
     const server = global.servers.get(interaction.guildId);
 
-    const voice = chaos ? pickRandom(VOICE_CHOICES) : (interaction.options.getString('voice') || 'en-US-GuyNeural');
-    const pitch = chaos ? pickRandom(PITCH_CHOICES) : (interaction.options.getString('pitch') || '+0Hz');
-    const rate = chaos ? pickRandom(SPEED_CHOICES) : (interaction.options.getNumber('speed') || 1.0);
+    const voiceOption = interaction.options.getString('voice') || undefined;
+    const pitchOption = interaction.options.getString('pitch') || undefined;
+    const rateOption = interaction.options.getNumber('speed') || undefined;
 
     const vc = interaction.member.voice.channel;
     if (!vc) {
@@ -141,39 +206,16 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
     try {
-        const tts = new MsEdgeTTS();
-        await tts.setMetadata(voice, OUTPUT_FORMAT.WEBM_24KHZ_16BIT_MONO_OPUS);
-
-        const { audioStream } = tts.toStream(text, { rate, pitch });
-
-        const connection = joinVoiceChannel({
-            channelId: vc.id,
-            guildId: vc.guild.id,
-            adapterCreator: vc.guild.voiceAdapterCreator,
+        const { voice, pitch, rate } = await playTtsAudio(vc, server, {
+            text,
+            voice: voiceOption,
+            pitch: pitchOption,
+            rate: rateOption,
+            blownOut,
+            chaos,
         });
-
-        await entersState(connection, VoiceConnectionStatus.Ready, 10_000);
-
-        const player = createAudioPlayer();
-        const resource = createAudioResource(audioStream, {
-            inputType: StreamType.WebmOpus,
-            inlineVolume: blownOut,
-        });
-
-        if (blownOut) {
-            resource.volume?.setVolume(6.0);
-        }
-
-        connection.subscribe(player);
-        player.play(resource);
 
         await interaction.editReply(`Playing TTS (\`${voice}\` | \`${pitch}\` | \`${rate}x\`${blownOut ? ' | **BLOWN OUT**' : ''})...`);
-
-        player.once(AudioPlayerStatus.Idle, () => {
-            if (!server?.maintain_presence) {
-                connection.destroy();
-            }
-        });
     } catch (error: unknown) {
         console.error('TTS error:', error);
         await interaction.editReply('Failed to synthesize or play TTS audio.');

@@ -65,6 +65,35 @@ export type VerifyTagsResult =
 
 export const DEFAULT_ACTIVITY_NAME = 'pick up sticks.';
 
+type GuildAudioStateListener = (guildId: string) => void;
+
+function getGuildAudioStateListeners(): Set<GuildAudioStateListener> {
+    const globalObj = globalThis as { __guildAudioStateListeners?: Set<GuildAudioStateListener> };
+    if (!globalObj.__guildAudioStateListeners) {
+        globalObj.__guildAudioStateListeners = new Set<GuildAudioStateListener>();
+    }
+    return globalObj.__guildAudioStateListeners;
+}
+
+export function onGuildAudioStateChange(listener: GuildAudioStateListener): () => void {
+    const listeners = getGuildAudioStateListeners();
+    listeners.add(listener);
+    return () => {
+        listeners.delete(listener);
+    };
+}
+
+export function notifyGuildAudioStateChange(guildId: string): void {
+    const listeners = getGuildAudioStateListeners();
+    for (const listener of listeners) {
+        try {
+            listener(guildId);
+        } catch (err) {
+            console.error('Guild audio state listener error:', err);
+        }
+    }
+}
+
 export function resetPresence(client?: Client | null): void {
     client?.user?.setPresence({ activities: [{ name: DEFAULT_ACTIVITY_NAME }] });
 }
@@ -142,7 +171,11 @@ export async function playAudio(
     } catch (error: unknown) {
         console.error('Voice join failed:', error);
         connection.destroy();
-        if (interaction.isMessageComponent() && interaction.deferred) {
+        if (
+            (interaction.isMessageComponent() ||
+                (interaction.isModalSubmit() && interaction.isFromMessage())) &&
+            interaction.deferred
+        ) {
             await interaction.followUp({
                 content: 'Failed to join voice channel.',
                 flags: MessageFlags.Ephemeral,
@@ -177,6 +210,7 @@ function playNextSong(server: Server, voiceChannel: VoiceBasedChannel, shouldDis
             server.voiceConnection = undefined;
         }
         resetPresence(voiceChannel.guild.client);
+        notifyGuildAudioStateChange(voiceChannel.guild.id);
         return;
     }
 
@@ -200,6 +234,7 @@ function playNextSong(server: Server, voiceChannel: VoiceBasedChannel, shouldDis
     resource.volume?.setVolume(volume);
 
     player.play(resource);
+    notifyGuildAudioStateChange(voiceChannel.guild.id);
 
     player.once(AudioPlayerStatus.Idle, () => {
         if (server.audioPlayer !== player) return;
