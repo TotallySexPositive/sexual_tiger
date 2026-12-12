@@ -2,7 +2,14 @@ import type { ChatInputCommandInteraction } from 'discord.js';
 import { EmbedBuilder } from 'discord.js';
 
 export async function execute(interaction: ChatInputCommandInteraction) {
-    let server = global.servers.get(interaction.guildId);
+    let guild = interaction.guildId
+    if (!guild) {
+        return interaction.reply({content: "No guild id"})
+    }
+    let server = global.servers.get(guild);
+    if (!server){
+        return interaction.reply({content: "What?"})
+    }
     let current_song = server.current_song;
 
     if (!current_song || current_song === undefined || current_song.name === undefined) {

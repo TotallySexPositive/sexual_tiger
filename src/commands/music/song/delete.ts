@@ -4,7 +4,21 @@ import fs from "fs";
 import path from "path";
 
 export async function execute(interaction: ChatInputCommandInteraction) {
-    let server = global.servers.get(interaction.guildId);
+    let guild = interaction.guildId
+    if (!guild) {
+        return interaction.reply({content: "No guild id"})
+    }
+    let server = global.servers.get(guild);
+    if (!server){
+        return interaction.reply({content: "What?"})
+    }
+    let hashed = global.audio_dirs.get('hashed');
+    let stored = global.audio_dirs.get('stored');
+    if (!hashed || !stored){
+        return interaction.reply({content: `Let adam know he didn't setup this dir: hashed -> ${hashed} or stored -> ${stored}`})
+    }
+
+
     let song_id = interaction.options.getInteger('id')!;
 
     let user_is_super_admin = server.super_admins.includes(interaction.user.id);
@@ -42,13 +56,13 @@ export async function execute(interaction: ChatInputCommandInteraction) {
                 let hashed_file = song.hash_id + ".mp3";
                 let stored_file = song.source;
 
-                fs.unlink(path.resolve(global.audio_dirs.get('hashed'), hashed_file), function (err3) {
+                fs.unlink(path.resolve(hashed, hashed_file), function (err3) {
                     if (err3) {
                         console.log("Failed to delete requested hashed file.");
                         console.log(err3);
                     }
                 });
-                fs.unlink(path.resolve(global.audio_dirs.get('stored'), stored_file), function (err3) {
+                fs.unlink(path.resolve(stored, stored_file), function (err3) {
                     if (err3) {
                         console.log("Failed to delete requested stored file.");
                         console.log(err3);

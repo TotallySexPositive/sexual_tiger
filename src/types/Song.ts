@@ -48,7 +48,9 @@ export class Song {
 		}
 	}
 
-
+	get song_id(): string {
+    	return this.id;
+	}
 	/**
 	 * Get a song by one of its unique identifiers.
 	 * @param identifier The song id, name, hash, or url

@@ -1,4 +1,5 @@
 import { Song } from './Song';
+import { SongRow } from '../dal';
 import { AudioPlayer, VoiceConnection } from '@discordjs/voice';
 
 export class Server {
@@ -16,7 +17,7 @@ export class Server {
         this.shuffle = false;
     }
     repeat: boolean;
-    current_song: Song | null;
+    current_song: Song | SongRow | null;
     maintain_presence: boolean;
     audioPlayer?: AudioPlayer;
     voiceConnection?: VoiceConnection;
@@ -26,6 +27,6 @@ export class Server {
     max_volume: number;
     clip_volume: number;
     super_admins: Array<string>;
-    song_queue: Array<Song>;
+    song_queue: Array<Song | SongRow>;
     shuffle: boolean;
 }

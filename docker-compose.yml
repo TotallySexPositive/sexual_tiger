@@ -1,5 +1,3 @@
-version: '3.4'
-
 services:
   sexualtiger:
     image: asralis/my-sexual-tiger:latest
@@ -10,22 +8,22 @@ services:
       NODE_ENV: production
     volumes:
       - type: bind
-        source: ./auth.json 
+        source: ./auth.json
         target: /usr/src/app/auth.json
       - type: bind
-        source: ./configure.json 
+        source: ./configure.json
         target: /usr/src/app/configure.json
       - type: bind
-        source: ./playlists.sql 
+        source: ./playlists.sql
         target: /usr/src/app/playlists.sql
       - type: bind
-        source: ./playlists.sql-shm 
+        source: ./playlists.sql-shm
         target: /usr/src/app/playlists.sql-shm
       - type: bind
         source: ./playlists.sql-wal
         target: /usr/src/app/playlists.sql-wal
       - type: bind
-        source: ./images 
+        source: ./images
         target: /usr/src/app/images
       - type: bind
         source: ./audio
@@ -33,4 +31,3 @@ services:
       - type: bind
         source: ./html
         target: /var/www/html
-
