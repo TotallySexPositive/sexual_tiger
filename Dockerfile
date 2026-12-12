@@ -6,7 +6,6 @@ FROM node:lts-alpine AS deps
 WORKDIR /usr/src/app
 
 COPY package*.json ./
-COPY npm-shrinkwrap.json* ./
 
 RUN apk add --no-cache \
     python3 \
