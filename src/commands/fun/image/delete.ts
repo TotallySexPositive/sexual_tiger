@@ -3,6 +3,10 @@ import type { ChatInputCommandInteraction } from 'discord.js';
 import * as UTIL from '../../../utils';
 
 export async function execute(interaction: ChatInputCommandInteraction) {
+    if (!(await UTIL.requireGuildAdmin(interaction))) {
+        return;
+    }
+
     const rawHash = interaction.options.getString('hash', true).trim();
     const hash = rawHash.replace(/\.[^/.]+$/, '');
 

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
     ChatInputCommandInteraction,
+    PermissionFlagsBits,
     SlashCommandBuilder,
     User,
 } from 'discord.js';
@@ -26,9 +27,14 @@ const runTask = (task: QueuedUploadTask): Promise<string> =>
 
 export const data = new SlashCommandBuilder()
     .setName('process_queued_uploads')
-    .setDescription('Process any songs that have been FTP uploaded onto the server.');
+    .setDescription('Process any songs that have been FTP uploaded onto the server.')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator);
 
 export async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
+    if (!(await UTIL.requireGuildAdmin(interaction))) {
+        return;
+    }
+
     await interaction.deferReply();
 
     const uploadedAudioFolder = global.audio_dirs.get('uploaded');

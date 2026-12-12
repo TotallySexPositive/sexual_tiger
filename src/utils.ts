@@ -9,6 +9,7 @@ import {
     GuildMember,
     MessageComponentInteraction,
     MessageFlags,
+    PermissionFlagsBits,
     PermissionsBitField,
     RepliableInteraction,
     VoiceBasedChannel,
@@ -86,6 +87,28 @@ export function isInt(value: string | number): boolean {
 export function isAdmin(member?: GuildMember | APIInteractionGuildMember | null): boolean {
     if (!member || !member.permissions || typeof member.permissions === 'string') return false;
     return member.permissions.has(PermissionsBitField.Flags.Administrator);
+}
+
+export async function requireGuildAdmin(
+    interaction: ChatInputCommandInteraction
+): Promise<boolean> {
+    if (!interaction.inGuild()) {
+        await interaction.reply({
+            content: 'This command can only be used inside a server.',
+            flags: MessageFlags.Ephemeral,
+        });
+        return false;
+    }
+
+    if (!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
+        await interaction.reply({
+            content: 'You must be a server administrator to use this command.',
+            flags: MessageFlags.Ephemeral,
+        });
+        return false;
+    }
+
+    return true;
 }
 
 export async function playAudio(

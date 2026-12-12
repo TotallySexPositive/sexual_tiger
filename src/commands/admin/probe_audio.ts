@@ -3,9 +3,11 @@ import path from 'node:path';
 import {
     ChatInputCommandInteraction,
     MessageFlags,
+    PermissionFlagsBits,
     SlashCommandBuilder,
 } from 'discord.js';
 import * as DAL from '../../dal';
+import * as UTIL from '../../utils';
 
 interface FFProbeResult {
     streams: Array<{ duration: number | string }>;
@@ -19,9 +21,14 @@ const probe = require('node-ffprobe') as NodeFFProbe;
 
 export const data = new SlashCommandBuilder()
     .setName('probe_audio')
-    .setDescription('Probes all hashed audio files and updates their length in the database.');
+    .setDescription('Probes all hashed audio files and updates their length in the database.')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator);
 
 export async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
+    if (!(await UTIL.requireGuildAdmin(interaction))) {
+        return;
+    }
+
     const hashedAudioPath = global.audio_dirs.get('hashed');
     if (!hashedAudioPath) {
         await interaction.reply({

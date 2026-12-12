@@ -1,15 +1,18 @@
 import {
     ChatInputCommandInteraction,
     MessageFlags,
+    PermissionFlagsBits,
     SlashCommandBuilder,
 } from 'discord.js';
 import * as DAL from '../../dal';
+import * as UTIL from '../../utils';
 
 const SECURE_COMMANDS = ['revoke', 'grant'];
 
 export const data = new SlashCommandBuilder()
     .setName('revoke')
     .setDescription("Revoke a user's access to a command.")
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
     .addUserOption((option) =>
         option
             .setName('user')
@@ -24,6 +27,10 @@ export const data = new SlashCommandBuilder()
     );
 
 export async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
+    if (!(await UTIL.requireGuildAdmin(interaction))) {
+        return;
+    }
+
     if (!interaction.guildId) {
         await interaction.reply({
             content: 'This command can only be used inside a server.',

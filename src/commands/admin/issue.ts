@@ -1,9 +1,11 @@
 import path from 'node:path';
 import {
     ChatInputCommandInteraction,
+    PermissionFlagsBits,
     SlashCommandBuilder,
 } from 'discord.js';
 import { Octokit } from '@octokit/rest';
+import * as UTIL from '../../utils';
 
 interface AuthConfig {
     github_token?: string;
@@ -15,6 +17,7 @@ const auth = require(path.resolve('auth.json')) as AuthConfig;
 export const data = new SlashCommandBuilder()
     .setName('issue')
     .setDescription('Creates a new issue on the Github tracker.')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
     .addStringOption((option) =>
         option
             .setName('description')
@@ -23,6 +26,10 @@ export const data = new SlashCommandBuilder()
     );
 
 export async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
+    if (!(await UTIL.requireGuildAdmin(interaction))) {
+        return;
+    }
+
     const valid_users: Record<string, string | undefined> = {
         '231574835694796801': auth.github_token,
         '231606224909500418': auth.github_token,
