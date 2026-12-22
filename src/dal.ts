@@ -42,12 +42,45 @@ export interface ImageRecord {
     hash_id: string;
     extension: string;
     added_by: string | number;
+    source_hash?: string | null;
 }
 
 export interface Tag {
     tag_id: number;
     name: string;
+    description?: string | null;
 }
+
+export interface TagWithCount {
+    tag_id: number;
+    name: string;
+    description: string | null;
+    image_count: number;
+}
+
+export interface ImageWithMeta {
+    image_id: number;
+    hash_id: string;
+    extension: string;
+    added_by: string;
+    uploader_username: string | null;
+    tag_count: number;
+}
+
+export interface ImageContributor {
+    member_id: string;
+    username: string | null;
+    image_count: number;
+}
+
+export interface ImageLibraryStats {
+    totalImages: number;
+    totalTags: number;
+    activeTagCount: number;
+    emptyTagCount: number;
+}
+
+export type TagSortField = 'name' | 'image_count' | 'tag_id';
 
 export interface ImageTag {
     image_tag_id: number;
@@ -104,17 +137,30 @@ const SONG_FIELDS =
 const PLAYLIST_FIELDS =
     'playlist.playlist_id, playlist.name, playlist.num_songs, playlist.created_by ';
 const IMAGE_FIELDS =
-    'image.image_id, image.hash_id, image.extension, image.added_by ';
-const TAG_FIELDS = 'tag.tag_id, tag.name ';
+    'image.image_id, image.hash_id, image.extension, image.added_by, image.source_hash ';
+const TAG_FIELDS = 'tag.tag_id, tag.name, tag.description ';
 const IMAGE_TAG_FIELDS =
     'image_tag.image_tag_id, image_tag.tag_id, image_tag.image_id ';
 const ACCESS_FIELDS =
     'access.user_id, access.command, access.is_allowed, access.set_by, access.added_at ';
 const COMMAND_FIELDS = 'command.command, command.default_access ';
 
-const DB = new Database('playlists.sql');
+const DB = new Database(process.env.SQLITE_DB_PATH || 'playlists.sql');
 DB.pragma('foreign_keys = ON;');
 DB.pragma('journal_mode = WAL');
+
+function ensureImageSourceHashColumn(): void {
+    try {
+        const columns = DB.prepare(`PRAGMA table_info(${IMAGE_TABLE})`).all() as Array<{ name: string }>;
+        if (columns.length > 0 && !columns.some((c) => c.name === 'source_hash')) {
+            DB.exec(`ALTER TABLE ${IMAGE_TABLE} ADD COLUMN source_hash TEXT;`);
+            DB.exec(`CREATE INDEX IF NOT EXISTS image_source_hash ON ${IMAGE_TABLE} (source_hash);`);
+        }
+    } catch (err) {
+        console.error('Failed to ensure image.source_hash column:', err);
+    }
+}
+ensureImageSourceHashColumn();
 
 // --- Helpers ---
 
@@ -667,21 +713,48 @@ export const getTopSongs = (num_songs = 5): DalResult<'songs', Song[]> => {
     }
 };
 
+export const getRecentSongs = (limit = 50): DalResult<'songs', Song[]> => {
+    const query = `SELECT ${SONG_FIELDS} FROM ${SONG_TABLE} ORDER BY song_id DESC LIMIT ?`;
+    try {
+        return { err: undefined, songs: DB.prepare(query).all(limit) as Song[] };
+    } catch (err: unknown) {
+        return { err: toError(err), songs: undefined };
+    }
+};
+
 // --- Images & Tags ---
 
 export const insertIntoImages = (
     hash: string,
     ext: string,
-    user_id: string | number
+    user_id: string | number,
+    source_hash: string | null = null
 ): RunDalResult => {
-    const query = `INSERT INTO ${IMAGE_TABLE} (hash_id, extension, added_by) VALUES (?, ?, ?)`;
+    const query = `INSERT INTO ${IMAGE_TABLE} (hash_id, extension, added_by, source_hash) VALUES (?, ?, ?, ?)`;
     try {
-        return { err: undefined, info: DB.prepare(query).run(hash, ext, user_id) };
+        return { err: undefined, info: DB.prepare(query).run(hash, ext, user_id, source_hash) };
     } catch (err: unknown) {
         const error = toError(err);
         console.log(`insertIntoImages: \nError: `);
         console.error(error);
         return { err: error, info: undefined };
+    }
+};
+
+export const findImageBySourceHash = (
+    source_hash: string
+): DalResult<'image', ImageRecord> => {
+    const query = `SELECT ${IMAGE_FIELDS} FROM ${IMAGE_TABLE} WHERE LOWER(source_hash) = LOWER(?) LIMIT 1`;
+    try {
+        return {
+            err: undefined,
+            image: DB.prepare(query).get(source_hash) as ImageRecord | undefined,
+        };
+    } catch (err: unknown) {
+        const error = toError(err);
+        console.log(`findImageBySourceHash source_hash: ${source_hash} \nError: `);
+        console.error(error);
+        return { err: error, image: undefined };
     }
 };
 
@@ -704,7 +777,7 @@ export const findImageById = (image_id: number | string): DalResult<'image', Ima
 };
 
 export const findImageByHashId = (hash_id: string): DalResult<'image', ImageRecord> => {
-    const query = `SELECT ${IMAGE_FIELDS} FROM ${IMAGE_TABLE} WHERE hash_id = ?`;
+    const query = `SELECT ${IMAGE_FIELDS} FROM ${IMAGE_TABLE} WHERE LOWER(hash_id) = LOWER(?)`;
     try {
         return {
             err: undefined,
@@ -799,11 +872,26 @@ export const getRandomImageByTag = (
     }
 };
 
+export const findTagById = (tag_id: number | string): DalResult<'tag', Tag> => {
+    if (!isInt(tag_id)) {
+        return { err: new Error('tag_id must be an integer.'), tag: undefined };
+    }
+    const query = `SELECT ${TAG_FIELDS} FROM ${TAG_TABLE} WHERE tag_id = ?`;
+    try {
+        return { err: undefined, tag: DB.prepare(query).get(tag_id) as Tag | undefined };
+    } catch (err: unknown) {
+        const error = toError(err);
+        console.log(`findTagById tag_id: ${tag_id} \nError: `);
+        console.error(error);
+        return { err: error, tag: undefined };
+    }
+};
+
 export const findTagByName = (name: string): DalResult<'tag', Tag> => {
     if (isInt(name)) {
         return { err: new Error('name must NOT be an integer.'), tag: undefined };
     }
-    const query = `SELECT ${TAG_FIELDS} FROM ${TAG_TABLE} WHERE name LIKE ?`;
+    const query = `SELECT ${TAG_FIELDS} FROM ${TAG_TABLE} WHERE LOWER(name) = LOWER(?)`;
     try {
         return { err: undefined, tag: DB.prepare(query).get(name) as Tag | undefined };
     } catch (err: unknown) {
@@ -818,7 +906,7 @@ export const findTagsByNames = (names: string[]): DalResult<'tags', Tag[]> => {
     if (names.length === 0) {
         return { err: undefined, tags: [] };
     }
-    const term_clauses = names.map(() => 'name LIKE ?');
+    const term_clauses = names.map(() => 'LOWER(name) = LOWER(?)');
     const where = term_clauses.join(' OR ');
     const query = `SELECT ${TAG_FIELDS} FROM ${TAG_TABLE} WHERE ${where}`;
 
@@ -832,10 +920,85 @@ export const findTagsByNames = (names: string[]): DalResult<'tags', Tag[]> => {
     }
 };
 
-export const createTag = (name: string): RunDalResult => {
-    const query = `INSERT INTO ${TAG_TABLE} (name) VALUES (?)`;
+const VALID_TAG_SORT_FIELDS: Record<TagSortField, string> = {
+    name: 'tag.name COLLATE NOCASE',
+    image_count: 'image_count',
+    tag_id: 'tag.tag_id',
+};
+
+export const getAllTagsWithCounts = (
+    sort_field: TagSortField = 'name',
+    sort_direction: SortDirection = 'ASC'
+): DalResult<'tags', TagWithCount[]> => {
+    const orderBy = buildOrderBy(VALID_TAG_SORT_FIELDS, 'name', sort_field, sort_direction);
+    const resolvedOrderBy = orderBy.replace(/, name ASC$/, ', tag.name COLLATE NOCASE ASC');
+    const query = `
+        SELECT tag.tag_id, tag.name, tag.description, COUNT(image_tag.image_id) AS image_count
+        FROM ${TAG_TABLE}
+        LEFT JOIN ${IMAGE_TAG_TABLE} ON tag.tag_id = image_tag.tag_id
+        GROUP BY tag.tag_id
+        ORDER BY ${resolvedOrderBy}
+    `;
     try {
-        return { err: undefined, info: DB.prepare(query).run(name) };
+        return { err: undefined, tags: DB.prepare(query).all() as TagWithCount[] };
+    } catch (err: unknown) {
+        const error = toError(err);
+        console.error('getAllTagsWithCounts error:', error);
+        return { err: error, tags: undefined };
+    }
+};
+
+export const getPopulatedTags = (): DalResult<'tags', TagWithCount[]> => {
+    const query = `
+        SELECT tag.tag_id, tag.name, tag.description, COUNT(image_tag.image_id) AS image_count
+        FROM ${TAG_TABLE}
+        JOIN ${IMAGE_TAG_TABLE} ON tag.tag_id = image_tag.tag_id
+        GROUP BY tag.tag_id
+        HAVING COUNT(image_tag.image_id) > 0
+        ORDER BY tag.name COLLATE NOCASE ASC
+    `;
+    try {
+        return { err: undefined, tags: DB.prepare(query).all() as TagWithCount[] };
+    } catch (err: unknown) {
+        const error = toError(err);
+        console.error('getPopulatedTags error:', error);
+        return { err: error, tags: undefined };
+    }
+};
+
+export const searchTagsWithCounts = (
+    term: string,
+    sort_field: TagSortField = 'name',
+    sort_direction: SortDirection = 'ASC'
+): DalResult<'tags', TagWithCount[]> => {
+    const trimmed = term.trim();
+    if (!trimmed) {
+        return getAllTagsWithCounts(sort_field, sort_direction);
+    }
+    const orderBy = buildOrderBy(VALID_TAG_SORT_FIELDS, 'name', sort_field, sort_direction);
+    const resolvedOrderBy = orderBy.replace(/, name ASC$/, ', tag.name COLLATE NOCASE ASC');
+    const query = `
+        SELECT tag.tag_id, tag.name, tag.description, COUNT(image_tag.image_id) AS image_count
+        FROM ${TAG_TABLE}
+        LEFT JOIN ${IMAGE_TAG_TABLE} ON tag.tag_id = image_tag.tag_id
+        WHERE LOWER(tag.name) LIKE LOWER(?) ESCAPE '\\'
+        GROUP BY tag.tag_id
+        ORDER BY ${resolvedOrderBy}
+    `;
+    const escaped = trimmed.replace(/[\\%_]/g, '\\$&');
+    try {
+        return { err: undefined, tags: DB.prepare(query).all(`%${escaped}%`) as TagWithCount[] };
+    } catch (err: unknown) {
+        const error = toError(err);
+        console.error('searchTagsWithCounts error:', error);
+        return { err: error, tags: undefined };
+    }
+};
+
+export const createTag = (name: string, description: string | null = null): RunDalResult => {
+    const query = `INSERT INTO ${TAG_TABLE} (name, description) VALUES (?, ?)`;
+    try {
+        return { err: undefined, info: DB.prepare(query).run(name, description) };
     } catch (err: unknown) {
         const error = toError(err);
         if (!error.message.includes('UNIQUE')) {
@@ -843,6 +1006,244 @@ export const createTag = (name: string): RunDalResult => {
             console.error(error);
         }
         return { err: error, info: undefined };
+    }
+};
+
+export const updateTagDescription = (
+    tag_id: number | string,
+    description: string | null
+): RunDalResult => {
+    if (!isInt(tag_id)) {
+        return { err: new Error('tag_id must be an integer.'), info: undefined };
+    }
+    const query = `UPDATE ${TAG_TABLE} SET description = ? WHERE tag_id = ?`;
+    try {
+        return { err: undefined, info: DB.prepare(query).run(description, tag_id) };
+    } catch (err: unknown) {
+        const error = toError(err);
+        console.error('updateTagDescription error:', error);
+        return { err: error, info: undefined };
+    }
+};
+
+export const deleteTagById = (tag_id: number | string): RunDalResult => {
+    if (!isInt(tag_id)) {
+        return { err: new Error('tag_id must be an integer.'), info: undefined };
+    }
+    const query = `DELETE FROM ${TAG_TABLE} WHERE tag_id = ?`;
+    try {
+        return { err: undefined, info: DB.prepare(query).run(tag_id) };
+    } catch (err: unknown) {
+        const error = toError(err);
+        console.error('deleteTagById error:', error);
+        return { err: error, info: undefined };
+    }
+};
+
+export const getTagsForImage = (image_id: number | string): DalResult<'tags', Tag[]> => {
+    if (!isInt(image_id)) {
+        return { err: new Error('image_id must be an integer.'), tags: undefined };
+    }
+    const query = `
+        SELECT ${TAG_FIELDS}
+        FROM ${TAG_TABLE}
+        JOIN ${IMAGE_TAG_TABLE} ON tag.tag_id = image_tag.tag_id
+        WHERE image_tag.image_id = ?
+        ORDER BY tag.name COLLATE NOCASE ASC
+    `;
+    try {
+        return { err: undefined, tags: DB.prepare(query).all(image_id) as Tag[] };
+    } catch (err: unknown) {
+        const error = toError(err);
+        console.error('getTagsForImage error:', error);
+        return { err: error, tags: undefined };
+    }
+};
+
+export const replaceImageTags = (
+    image_id: number | string,
+    tag_ids: (number | string)[]
+): RunDalResult => {
+    if (!isInt(image_id)) {
+        return { err: new Error('image_id must be an integer.'), info: undefined };
+    }
+    const uniqueTagIds = [...new Set(tag_ids.map((id) => Number(id)))];
+    const deleteStmt = DB.prepare(`DELETE FROM ${IMAGE_TAG_TABLE} WHERE image_id = ?`);
+    const insertStmt = DB.prepare(
+        `INSERT OR IGNORE INTO ${IMAGE_TAG_TABLE} (image_id, tag_id) VALUES (?, ?)`
+    );
+    const tx = DB.transaction((imgId: number | string, ids: number[]): Database.RunResult => {
+        const delInfo = deleteStmt.run(imgId);
+        let lastInfo: Database.RunResult = delInfo;
+        for (const tId of ids) {
+            lastInfo = insertStmt.run(imgId, tId);
+        }
+        return lastInfo;
+    });
+    try {
+        return { err: undefined, info: tx(image_id, uniqueTagIds) };
+    } catch (err: unknown) {
+        const error = toError(err);
+        console.error('replaceImageTags error:', error);
+        return { err: error, info: undefined };
+    }
+};
+
+export const findImageByHashPrefix = (prefix: string): DalResult<'image', ImageRecord> => {
+    const cleaned = prefix.trim().toLowerCase().replace(/\.[^/.]+$/, '');
+    if (!/^[a-f0-9]{6,32}$/i.test(cleaned)) {
+        return { err: undefined, image: undefined };
+    }
+    if (cleaned.length === 32) {
+        return findImageByHashId(cleaned);
+    }
+    const query = `SELECT ${IMAGE_FIELDS} FROM ${IMAGE_TABLE} WHERE LOWER(hash_id) LIKE ? LIMIT 1`;
+    try {
+        return {
+            err: undefined,
+            image: DB.prepare(query).get(`${cleaned}%`) as ImageRecord | undefined,
+        };
+    } catch (err: unknown) {
+        const error = toError(err);
+        console.error('findImageByHashPrefix error:', error);
+        return { err: error, image: undefined };
+    }
+};
+
+export const getImageWithMeta = (
+    image_id: number | string
+): DalResult<'image', ImageWithMeta> => {
+    if (!isInt(image_id)) {
+        return { err: new Error('image_id must be an integer.'), image: undefined };
+    }
+    const query = `
+        SELECT
+            image.image_id,
+            image.hash_id,
+            image.extension,
+            CAST(image.added_by AS TEXT) AS added_by,
+            member.username AS uploader_username,
+            COUNT(image_tag.tag_id) AS tag_count
+        FROM ${IMAGE_TABLE}
+        LEFT JOIN ${MEMBER_TABLE} ON CAST(image.added_by AS TEXT) = CAST(member.member_id AS TEXT)
+        LEFT JOIN ${IMAGE_TAG_TABLE} ON image.image_id = image_tag.image_id
+        WHERE image.image_id = ?
+        GROUP BY image.image_id
+    `;
+    try {
+        return { err: undefined, image: DB.prepare(query).get(image_id) as ImageWithMeta | undefined };
+    } catch (err: unknown) {
+        const error = toError(err);
+        console.error('getImageWithMeta error:', error);
+        return { err: error, image: undefined };
+    }
+};
+
+export const getImagesByTagId = (
+    tag_id: number | string
+): DalResult<'images', ImageWithMeta[]> => {
+    if (!isInt(tag_id)) {
+        return { err: new Error('tag_id must be an integer.'), images: undefined };
+    }
+    const query = `
+        SELECT
+            image.image_id,
+            image.hash_id,
+            image.extension,
+            CAST(image.added_by AS TEXT) AS added_by,
+            member.username AS uploader_username,
+            (SELECT COUNT(*) FROM ${IMAGE_TAG_TABLE} it2 WHERE it2.image_id = image.image_id) AS tag_count
+        FROM ${IMAGE_TABLE}
+        JOIN ${IMAGE_TAG_TABLE} ON image.image_id = image_tag.image_id
+        LEFT JOIN ${MEMBER_TABLE} ON CAST(image.added_by AS TEXT) = CAST(member.member_id AS TEXT)
+        WHERE image_tag.tag_id = ?
+        ORDER BY image.image_id DESC
+    `;
+    try {
+        return { err: undefined, images: DB.prepare(query).all(tag_id) as ImageWithMeta[] };
+    } catch (err: unknown) {
+        const error = toError(err);
+        console.error('getImagesByTagId error:', error);
+        return { err: error, images: undefined };
+    }
+};
+
+export const getRecentImages = (limit = 50): DalResult<'images', ImageWithMeta[]> => {
+    const query = `
+        SELECT
+            image.image_id,
+            image.hash_id,
+            image.extension,
+            CAST(image.added_by AS TEXT) AS added_by,
+            member.username AS uploader_username,
+            (SELECT COUNT(*) FROM ${IMAGE_TAG_TABLE} it2 WHERE it2.image_id = image.image_id) AS tag_count
+        FROM ${IMAGE_TABLE}
+        LEFT JOIN ${MEMBER_TABLE} ON CAST(image.added_by AS TEXT) = CAST(member.member_id AS TEXT)
+        ORDER BY image.image_id DESC
+        LIMIT ?
+    `;
+    try {
+        return { err: undefined, images: DB.prepare(query).all(limit) as ImageWithMeta[] };
+    } catch (err: unknown) {
+        const error = toError(err);
+        console.error('getRecentImages error:', error);
+        return { err: error, images: undefined };
+    }
+};
+
+export const getImageStats = (): DalResult<'stats', ImageLibraryStats> => {
+    try {
+        const imgRow = DB.prepare(`SELECT COUNT(*) AS cnt FROM ${IMAGE_TABLE}`).get() as { cnt: number };
+        const tagCounts = DB.prepare(`
+            SELECT
+                COUNT(*) AS totalTags,
+                COALESCE(SUM(CASE WHEN cnt > 0 THEN 1 ELSE 0 END), 0) AS activeTagCount,
+                COALESCE(SUM(CASE WHEN cnt = 0 THEN 1 ELSE 0 END), 0) AS emptyTagCount
+            FROM (
+                SELECT tag.tag_id, COUNT(image_tag.image_id) AS cnt
+                FROM ${TAG_TABLE}
+                LEFT JOIN ${IMAGE_TAG_TABLE} ON tag.tag_id = image_tag.tag_id
+                GROUP BY tag.tag_id
+            )
+        `).get() as { totalTags: number; activeTagCount: number; emptyTagCount: number };
+
+        return {
+            err: undefined,
+            stats: {
+                totalImages: imgRow.cnt,
+                totalTags: tagCounts.totalTags,
+                activeTagCount: tagCounts.activeTagCount,
+                emptyTagCount: tagCounts.emptyTagCount,
+            },
+        };
+    } catch (err: unknown) {
+        const error = toError(err);
+        console.error('getImageStats error:', error);
+        return { err: error, stats: undefined };
+    }
+};
+
+export const getTopImageContributors = (limit = 5): DalResult<'contributors', ImageContributor[]> => {
+    const query = `
+        SELECT
+            CAST(image.added_by AS TEXT) AS member_id,
+            member.username AS username,
+            COUNT(*) AS image_count
+        FROM ${IMAGE_TABLE}
+        LEFT JOIN ${MEMBER_TABLE} ON CAST(image.added_by AS TEXT) = CAST(member.member_id AS TEXT)
+        GROUP BY CAST(image.added_by AS TEXT)
+        ORDER BY image_count DESC
+        LIMIT ?
+    `;
+    try {
+        return {
+            err: undefined,
+            contributors: DB.prepare(query).all(limit) as ImageContributor[],
+        };
+    } catch (err: unknown) {
+        const error = toError(err);
+        console.error('getTopImageContributors error:', error);
+        return { err: error, contributors: undefined };
     }
 };
 

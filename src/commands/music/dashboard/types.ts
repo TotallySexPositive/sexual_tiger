@@ -20,6 +20,7 @@ export type DashboardView =
     | 'song_detail'
     | 'tools'
     | 'top'
+    | 'recent'
     | 'confirm_delete_playlist'
     | 'confirm_delete_song';
 
@@ -59,6 +60,9 @@ export interface DashboardState {
 
     topPage: number;
     topRowMode: SongRowMode;
+
+    recentPage: number;
+    recentRowMode: SongRowMode;
 }
 
 export function createInitialDashboardState(): DashboardState {
@@ -89,6 +93,9 @@ export function createInitialDashboardState(): DashboardState {
 
         topPage: 1,
         topRowMode: 'play',
+
+        recentPage: 1,
+        recentRowMode: 'play',
     };
 }
 
@@ -125,14 +132,20 @@ export const DASH_IDS = {
     HOME_OPEN_QUEUE: 'dash_home_open_queue',
     HOME_QUICKQUEUE: 'dash_home_quickqueue',
     HOME_VOL_MODAL: 'dash_home_vol_modal',
+    HOME_RECENT: 'dash_home_recent',
 
     // Transport & Playback Controls
     ACT_PLAYPAUSE: 'dash_act_playpause',
     ACT_SKIP: 'dash_act_skip',
     ACT_STOP: 'dash_act_stop',
     ACT_SHUFFLE: 'dash_act_shuffle',
-    ACT_REPEAT: 'dash_act_repeat',
     ACT_PRESENCE: 'dash_act_presence',
+
+    // Recent Songs View
+    RECENT_BACK_HOME: 'dash_recent_back_home',
+    RECENT_ROW_PREFIX: 'dash_recent_row_',
+    RECENT_MODE: 'dash_recent_mode',
+    RECENT_OPEN_SEARCH: 'dash_recent_open_search',
 
     // Volume Controls
     VOL_MUTE: 'dash_vol_mute',
@@ -189,6 +202,7 @@ export const DASH_IDS = {
     TOOLS_TOP: 'dash_tools_top',
     TOOLS_DOWNLOAD: 'dash_tools_download',
     TOOLS_UPLOAD: 'dash_tools_upload',
+    TOOLS_CLIP: 'dash_tools_clip',
     TOOLS_TTS: 'dash_tools_tts',
     TOOLS_WII: 'dash_tools_wii',
     TOOLS_QUICKPLAY: 'dash_tools_quickplay',
@@ -235,6 +249,8 @@ export const DASH_IDS = {
 
     MODAL_UPLOAD: 'dash_modal_upload',
     INPUT_UPLOAD_FILE: 'dash_upload_file',
+
+    MODAL_CLIP_SOURCE: 'dash_modal_clip_source',
 
     MODAL_TTS: 'dash_modal_tts',
     INPUT_TTS_TEXT: 'dash_tts_text',

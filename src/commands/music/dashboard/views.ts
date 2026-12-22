@@ -140,6 +140,7 @@ export function getActiveNavTab(state: DashboardState): DashboardNavTab {
     const resolve = (view: DashboardView): DashboardNavTab => {
         switch (view) {
             case 'home':
+            case 'recent':
                 return 'home';
             case 'queue':
                 return 'queue';
@@ -235,7 +236,6 @@ function buildHomeView(server: Server, state: DashboardState): ContainerBuilder 
             : playback === 'paused'
               ? '🟡 Paused'
               : '⚪ Idle';
-    const repeatBadge = server.repeat ? '🔁 Repeat: On' : '🔁 Repeat: Off';
     const presenceBadge = server.maintain_presence ? '📌 Stay in VC: On' : '📌 Stay in VC: Off';
 
     const container = new ContainerBuilder().setAccentColor(getAccentColor(server));
@@ -245,7 +245,7 @@ function buildHomeView(server: Server, state: DashboardState): ContainerBuilder 
         new SectionBuilder()
             .addTextDisplayComponents(
                 new TextDisplayBuilder().setContent(
-                    `## 🎵 Audio Dashboard\n-# ${statusBadge} • ${repeatBadge} • ${presenceBadge}${formatStatusLine(state.statusMessage)}`
+                    `## 🎵 Audio Dashboard\n-# ${statusBadge} • ${presenceBadge}${formatStatusLine(state.statusMessage)}`
                 )
             )
             .setButtonAccessory(
@@ -381,9 +381,9 @@ function buildHomeView(server: Server, state: DashboardState): ContainerBuilder 
                 .setStyle(ButtonStyle.Secondary)
                 .setDisabled(queueCount < 2),
             new ButtonBuilder()
-                .setCustomId(DASH_IDS.ACT_REPEAT)
-                .setLabel('🔁 Repeat')
-                .setStyle(server.repeat ? ButtonStyle.Success : ButtonStyle.Secondary)
+                .setCustomId(DASH_IDS.HOME_RECENT)
+                .setLabel('🕒 Recent')
+                .setStyle(ButtonStyle.Secondary)
         )
     );
 
@@ -965,6 +965,13 @@ function buildToolsView(server: Server, state: DashboardState): ContainerBuilder
             style: ButtonStyle.Primary,
         },
         {
+            title: '✂️ Audio Clipper',
+            desc: 'Clip an audio/video file or URL down to 0.01s with live preview',
+            customId: DASH_IDS.TOOLS_CLIP,
+            label: 'Clip',
+            style: ButtonStyle.Primary,
+        },
+        {
             title: '🗣️ Text-to-Speech (TTS)',
             desc: 'Speak in your voice channel with voices, pitch, speed & chaos',
             customId: DASH_IDS.TOOLS_TTS,
@@ -1026,6 +1033,80 @@ function buildToolsView(server: Server, state: DashboardState): ContainerBuilder
 export function getTopSongsList(): DAL.Song[] {
     const res = DAL.getTopSongs(25);
     return res.err || !res.songs ? [] : res.songs;
+}
+
+export function getRecentSongsList(): DAL.Song[] {
+    const res = DAL.getRecentSongs(50);
+    return res.err || !res.songs ? [] : res.songs;
+}
+
+function buildRecentView(server: Server, state: DashboardState): ContainerBuilder {
+    const songs = getRecentSongsList();
+    const { displayed, page, totalPages, startIdx } = paginateItems(songs, state.recentPage);
+    state.recentPage = page;
+
+    const container = new ContainerBuilder().setAccentColor(getAccentColor(server));
+
+    container.addSectionComponents(
+        new SectionBuilder()
+            .addTextDisplayComponents(
+                new TextDisplayBuilder().setContent(
+                    `## 🕒 Recently Added Audio *(Page ${page}/${totalPages})*\n-# Tap Mode: ${SONG_MODE_LABELS[state.recentRowMode]}${formatStatusLine(state.statusMessage)}`
+                )
+            )
+            .setButtonAccessory(
+                new ButtonBuilder()
+                    .setCustomId(DASH_IDS.RECENT_BACK_HOME)
+                    .setLabel('← Home')
+                    .setStyle(ButtonStyle.Secondary)
+            )
+    );
+
+    container.addSeparatorComponents(buildDivider());
+
+    if (displayed.length === 0) {
+        container.addTextDisplayComponents(
+            new TextDisplayBuilder().setContent('*No songs found in the database yet.*')
+        );
+    } else {
+        const btnSpec = songRowButtonLabel(state.recentRowMode);
+        displayed.forEach((song, idx) => {
+            const globalIdx = startIdx + idx;
+            container.addSectionComponents(
+                new SectionBuilder()
+                    .addTextDisplayComponents(
+                        new TextDisplayBuilder().setContent(
+                            `**${escapeText(song.name, 55)}**\n-# ${formatSongMeta(song)}`
+                        )
+                    )
+                    .setButtonAccessory(
+                        new ButtonBuilder()
+                            .setCustomId(`${DASH_IDS.RECENT_ROW_PREFIX}${globalIdx}_${song.song_id}`)
+                            .setLabel(btnSpec.label)
+                            .setStyle(btnSpec.style)
+                    )
+            );
+        });
+    }
+
+    container.addSeparatorComponents(buildDivider());
+    container.addActionRowComponents(buildPaginationRow(page, totalPages));
+
+    container.addActionRowComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+            new ButtonBuilder()
+                .setCustomId(DASH_IDS.RECENT_MODE)
+                .setLabel(`Tap: ${SONG_MODE_LABELS[state.recentRowMode]}`)
+                .setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder()
+                .setCustomId(DASH_IDS.RECENT_OPEN_SEARCH)
+                .setLabel('🔍 Full Library')
+                .setStyle(ButtonStyle.Primary)
+        )
+    );
+
+    container.addActionRowComponents(buildNavRow('home'));
+    return container;
 }
 
 function buildTopView(server: Server, state: DashboardState): ContainerBuilder {
@@ -1212,6 +1293,8 @@ function buildViewContainer(server: Server, state: DashboardState, userId: strin
             return buildToolsView(server, state);
         case 'top':
             return buildTopView(server, state);
+        case 'recent':
+            return buildRecentView(server, state);
         case 'confirm_delete_playlist':
             return buildConfirmDeletePlaylistView(server, state);
         case 'confirm_delete_song':
