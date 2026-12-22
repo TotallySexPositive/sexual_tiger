@@ -24,6 +24,8 @@ import { getFallbackKey, type SortDirection } from '../../table_ui';
 import type { CustomNodeJsGlobal } from '../../types/CustomNodeJsGlobal';
 import type { Server } from '../../types/Server';
 import { playTtsAudio } from '../fun/tts';
+import { launchClipStudioFromSourceModal } from './clip';
+import { buildClipSourceModal } from './clip/modals';
 import { shuffleQueue } from './shuffle';
 import {
     formatVolumePercent,
@@ -74,6 +76,7 @@ import {
     escapeText,
     getPlaybackStatus,
     getPlaylistsList,
+    getRecentSongsList,
     getSearchSongs,
     getTopSongsList,
 } from './dashboard/views';
@@ -165,6 +168,8 @@ function getCurrentPageForView(state: DashboardState): { page: number; totalPage
             return { page: state.playlistDetailPage, totalPages: Math.max(1, state.playlistDetailPage) };
         case 'top':
             return { page: state.topPage, totalPages: Math.max(1, state.topPage) };
+        case 'recent':
+            return { page: state.recentPage, totalPages: Math.max(1, state.recentPage) };
         default:
             return { page: 1, totalPages: 1 };
     }
@@ -192,6 +197,9 @@ function getTotalPagesForView(server: Server, state: DashboardState): number {
         case 'top':
             totalItems = getTopSongsList().length;
             break;
+        case 'recent':
+            totalItems = getRecentSongsList().length;
+            break;
         default:
             totalItems = 0;
     }
@@ -215,6 +223,9 @@ function setPageForView(state: DashboardState, page: number): void {
             break;
         case 'top':
             state.topPage = target;
+            break;
+        case 'recent':
+            state.recentPage = target;
             break;
     }
 }
@@ -481,6 +492,9 @@ export async function handleDashboardButton(interaction: ButtonInteraction): Pro
         case DASH_IDS.TOOLS_UPLOAD:
             await interaction.showModal(buildUploadAudioModal());
             return;
+        case DASH_IDS.TOOLS_CLIP:
+            await interaction.showModal(buildClipSourceModal(DASH_IDS.MODAL_CLIP_SOURCE));
+            return;
         case DASH_IDS.TOOLS_TTS:
             await interaction.showModal(buildTtsModal());
             return;
@@ -495,7 +509,14 @@ export async function handleDashboardButton(interaction: ButtonInteraction): Pro
     // ── Persistent Navigation & View Transitions ─────────────────────────────
     switch (customId) {
         case DASH_IDS.NAV_HOME:
+        case DASH_IDS.RECENT_BACK_HOME:
             state.view = 'home';
+            state.statusMessage = null;
+            await renderSessionUpdate(interaction, session, server);
+            return;
+        case DASH_IDS.HOME_RECENT:
+            state.view = 'recent';
+            state.recentPage = 1;
             state.statusMessage = null;
             await renderSessionUpdate(interaction, session, server);
             return;
@@ -507,6 +528,7 @@ export async function handleDashboardButton(interaction: ButtonInteraction): Pro
             return;
         case DASH_IDS.NAV_SEARCH:
         case DASH_IDS.TOP_OPEN_SEARCH:
+        case DASH_IDS.RECENT_OPEN_SEARCH:
             state.view = 'search';
             state.statusMessage = null;
             await renderSessionUpdate(interaction, session, server);
@@ -669,14 +691,6 @@ export async function handleDashboardButton(interaction: ButtonInteraction): Pro
             state.queuePage = 1;
         }
         state.statusMessage = '🔀 Shuffled the queue.';
-        await renderSessionUpdate(interaction, session, server);
-        await refreshGuildDashboards(session.guildId, session.messageId);
-        return;
-    }
-
-    if (customId === DASH_IDS.ACT_REPEAT) {
-        server.repeat = !server.repeat;
-        state.statusMessage = server.repeat ? '🔁 Repeat enabled.' : '🔁 Repeat disabled.';
         await renderSessionUpdate(interaction, session, server);
         await refreshGuildDashboards(session.guildId, session.messageId);
         return;
@@ -1073,6 +1087,38 @@ export async function handleDashboardButton(interaction: ButtonInteraction): Pro
         return;
     }
 
+    // ── Recent Songs View Controls & Rows ────────────────────────────────────
+    if (customId === DASH_IDS.RECENT_MODE) {
+        state.recentRowMode = cycleArray(SONG_ROW_MODES, state.recentRowMode);
+        state.statusMessage = null;
+        await renderSessionUpdate(interaction, session, server);
+        return;
+    }
+
+    if (customId.startsWith(DASH_IDS.RECENT_ROW_PREFIX)) {
+        const match = customId.match(/^dash_recent_row_\d+_(\d+)$/);
+        if (match) {
+            const songId = Number.parseInt(match[1], 10);
+            const sRes = DAL.findSongById(songId);
+            if (sRes.err || !sRes.song) {
+                state.statusMessage = '❌ Song not found.';
+                await renderSessionUpdate(interaction, session, server);
+                return;
+            }
+            if (state.recentRowMode === 'play') {
+                await playSongNowFromDashboard(interaction, session, server, sRes.song);
+            } else if (state.recentRowMode === 'queue') {
+                queueSongFromDashboard(session, server, sRes.song);
+                await renderSessionUpdate(interaction, session, server);
+                await refreshGuildDashboards(session.guildId, session.messageId);
+            } else {
+                openSongDetail(state, sRes.song.song_id, 'recent');
+                await renderSessionUpdate(interaction, session, server);
+            }
+            return;
+        }
+    }
+
     // ── Top Songs View Controls & Rows ───────────────────────────────────────
     if (customId === DASH_IDS.TOP_MODE) {
         state.topRowMode = cycleArray(SONG_ROW_MODES, state.topRowMode);
@@ -1248,6 +1294,11 @@ export async function handleDashboardModal(interaction: ModalSubmitInteraction):
 
     const state = session.state;
     const customId = interaction.customId;
+
+    if (customId === DASH_IDS.MODAL_CLIP_SOURCE) {
+        await launchClipStudioFromSourceModal(interaction);
+        return;
+    }
 
     if (customId === DASH_IDS.MODAL_QUICKPLAY) {
         const query = interaction.fields.getTextInputValue(DASH_IDS.INPUT_QUICKPLAY).trim();

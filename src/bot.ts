@@ -11,9 +11,21 @@ import {
     handleDashboardModal,
     handleDashboardSelect,
 } from "./commands/music/dashboard";
+import {
+    handleImageDashboardButton,
+    handleImageDashboardModal,
+    handleImageDashboardSelect,
+} from "./commands/fun/images";
+import { handleClipButton, handleClipModal } from "./commands/music/clip";
+import {
+    getMessageContextCommand,
+    getSlashCommand,
+    loadAllCommands,
+    syncGuildCommands,
+} from "./command_registry";
 const path = require("path");
 const fs = require("fs");
-import { Client, GatewayIntentBits, Collection, ChannelType, MessageFlags, REST, Routes } from 'discord.js';
+import { Client, GatewayIntentBits, ChannelType, MessageFlags } from 'discord.js';
 const Sanitize = require('sanitize-filename');
 const auth = require(path.resolve('auth.json'));
 const config = require(path.resolve('configure.json'));
@@ -83,68 +95,17 @@ required_folders.forEach(function (dir) {
 });
 
 build_table();
+loadAllCommands();
 UTIL.updateCommandList();
-
-const commands = new Collection<string, any>();
-
-function loadSlashCommands() {
-    const commandDirs = ['admin', 'fun', 'misc', 'music'];
-
-    for (const dir of commandDirs) {
-        const dirPath = path.resolve(__dirname, "commands", dir);
-        if (!fs.existsSync(dirPath)) continue;
-
-        loadCommandsFromDir(dirPath, commands);
-    }
-}
-
-function loadCommandsFromDir(dirPath: string, commands: Collection<string, any>) {
-    const entries = fs.readdirSync(dirPath, { withFileTypes: true });
-
-    for (const entry of entries) {
-        const fullPath = path.join(dirPath, entry.name);
-
-        if (entry.isDirectory()) {
-            loadCommandsFromDir(fullPath, commands);
-        } else if (entry.name.endsWith('.js') || entry.name.endsWith('.ts')) {
-            try {
-                delete require.cache[require.resolve(fullPath)];
-                const commandModule = require(fullPath);
-
-                if (commandModule.data && commandModule.execute) {
-                    commands.set(commandModule.data.name, commandModule);
-                }
-            } catch (err) {
-                console.error(`Failed to load command ${fullPath}:`, (err as Error).message);
-            }
-        }
-    }
-}
-
-async function registerSlashCommands() {
-    const rest = new REST().setToken(auth.token);
-    await rest.put(Routes.applicationCommands(client.user!.id), { body: [] });
-
-    for (const guild of client.guilds.cache.values()) {
-        try {
-            await rest.put(
-                Routes.applicationGuildCommands(client.user!.id, guild.id),
-                { body: commands.map(cmd => cmd.data.toJSON()) }
-            );
-            console.log(`Registered ${commands.size} commands in ${guild.name}`);
-        } catch (error) {
-            console.error(`Failed to register commands in ${guild.name}:`, error);
-        }
-    }
-}
-
-loadSlashCommands();
 
 client.on('clientReady', async () => {
     console.log(`Logged in as ${client.user?.tag}`);
     UTIL.resetPresence(client);
 
-    await registerSlashCommands();
+    const sync = await syncGuildCommands(client, { clearGlobal: true });
+    console.log(
+        `Synced commands (${sync.activeCount} active tag commands, ${sync.syncedGuilds} guild(s))`
+    );
 
     for (const guild of client.guilds.cache.values()) {
         global.servers.set(guild.id, new Server());
@@ -157,14 +118,32 @@ client.on('clientReady', async () => {
 
 client.on('interactionCreate', async interaction => {
     if (interaction.isChatInputCommand()) {
-        const command = commands.get(interaction.commandName);
+        const command = getSlashCommand(interaction.commandName);
         if (!command) return;
 
         try {
             await command.execute(interaction);
         } catch (error) {
             console.error(error);
-            await interaction.reply({ content: 'An error occurred.', ephemeral: true }).catch(() => {});
+            if (interaction.deferred || interaction.replied) {
+                await interaction.editReply({ content: 'An error occurred.' }).catch(() => {});
+            } else {
+                await interaction.reply({ content: 'An error occurred.', flags: MessageFlags.Ephemeral }).catch(() => {});
+            }
+        }
+    } else if (interaction.isMessageContextMenuCommand()) {
+        const command = getMessageContextCommand(interaction.commandName);
+        if (!command) return;
+
+        try {
+            await command.execute(interaction);
+        } catch (error) {
+            console.error(error);
+            if (interaction.deferred || interaction.replied) {
+                await interaction.editReply({ content: 'An error occurred.' }).catch(() => {});
+            } else {
+                await interaction.reply({ content: 'An error occurred.', flags: MessageFlags.Ephemeral }).catch(() => {});
+            }
         }
     } else if (interaction.isButton() && interaction.customId.startsWith('search_')) {
         try {
@@ -281,6 +260,41 @@ client.on('interactionCreate', async interaction => {
     } else if (interaction.isModalSubmit() && interaction.customId.startsWith('dash_')) {
         try {
             await handleDashboardModal(interaction);
+        } catch (error) {
+            console.error(error);
+            await interaction.reply({ content: 'An error occurred.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+    } else if (interaction.isButton() && interaction.customId.startsWith('imgdash_')) {
+        try {
+            await handleImageDashboardButton(interaction);
+        } catch (error) {
+            console.error(error);
+            await interaction.reply({ content: 'An error occurred.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+    } else if (interaction.isStringSelectMenu() && interaction.customId.startsWith('imgdash_')) {
+        try {
+            await handleImageDashboardSelect(interaction);
+        } catch (error) {
+            console.error(error);
+            await interaction.reply({ content: 'An error occurred.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+    } else if (interaction.isModalSubmit() && interaction.customId.startsWith('imgdash_')) {
+        try {
+            await handleImageDashboardModal(interaction);
+        } catch (error) {
+            console.error(error);
+            await interaction.reply({ content: 'An error occurred.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+    } else if (interaction.isButton() && interaction.customId.startsWith('clip_')) {
+        try {
+            await handleClipButton(interaction);
+        } catch (error) {
+            console.error(error);
+            await interaction.reply({ content: 'An error occurred.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+    } else if (interaction.isModalSubmit() && interaction.customId.startsWith('clip_')) {
+        try {
+            await handleClipModal(interaction);
         } catch (error) {
             console.error(error);
             await interaction.reply({ content: 'An error occurred.', flags: MessageFlags.Ephemeral }).catch(() => {});

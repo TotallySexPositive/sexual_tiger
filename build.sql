@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS image (
     image_id	INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT UNIQUE,
     hash_id	TEXT NOT NULL UNIQUE,
     extension	TEXT NOT NULL,
-    added_by	TEXT NOT NULL
+    added_by	TEXT NOT NULL,
+    source_hash	TEXT
 );
 
 CREATE TABLE IF NOT EXISTS image_tag (
@@ -101,6 +102,10 @@ CREATE INDEX IF NOT EXISTS image_hash_id ON image (
 
 CREATE INDEX IF NOT EXISTS image_id ON image (
     image_id
+);
+
+CREATE INDEX IF NOT EXISTS image_source_hash ON image (
+    source_hash
 );
 
 CREATE INDEX IF NOT EXISTS tag_id ON tag (

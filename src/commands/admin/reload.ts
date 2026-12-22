@@ -1,21 +1,15 @@
-import path from 'node:path';
 import {
     ChatInputCommandInteraction,
     MessageFlags,
     PermissionFlagsBits,
     SlashCommandBuilder,
 } from 'discord.js';
+import { loadAllCommands, syncGuildCommands } from '../../command_registry';
 import * as UTIL from '../../utils';
-
-interface NodeDir {
-    files(dir: string, cb: (err: Error | null, files: string[]) => void): void;
-}
-
-const dir = require('node-dir') as NodeDir;
 
 export const data = new SlashCommandBuilder()
     .setName('reload')
-    .setDescription('Refreshes a command so you can test changes.')
+    .setDescription('Reloads all commands and syncs dynamic tag slash commands.')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator);
 
 export async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
@@ -23,16 +17,23 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
         return;
     }
 
-    dir.files(path.resolve('commands'), (err, files) => {
-        if (err) {
-            console.error(err);
-            return;
-        }
-        files.forEach((filename) => {
-            if (!filename.endsWith('.js')) return;
-            delete require.cache[filename];
-        });
-    });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-    await interaction.reply({ content: 'Reloaded all commands.', flags: MessageFlags.Ephemeral });
+    loadAllCommands();
+    const sync = await syncGuildCommands(interaction.client, interaction.guildId ?? undefined);
+
+    const parts = [
+        `Reloaded commands and synced ${sync.activeCount} active tag command(s).`,
+    ];
+    if (sync.added.length > 0) {
+        parts.push(`Added: ${sync.added.map((t) => `\`/${t}\``).join(', ')}`);
+    }
+    if (sync.removed.length > 0) {
+        parts.push(`Removed: ${sync.removed.map((t) => `\`/${t}\``).join(', ')}`);
+    }
+    if (sync.error) {
+        parts.push(`Warning: ${sync.error.message}`);
+    }
+
+    await interaction.editReply({ content: parts.join('\n') });
 }

@@ -31,10 +31,6 @@ interface FFProbeResult {
 
 const md5 = require('md5') as (message: string | Buffer) => string;
 const probe = require('node-ffprobe') as (filePath: string) => Promise<FFProbeResult>;
-const recursive = require('recursive-readdir') as (
-    dir: string,
-    cb: (err: Error | null, files: string[]) => void
-) => void;
 
 export interface AudioMessageLike {
     channel: { send: (msg: string) => unknown };
@@ -529,6 +525,42 @@ export function getFileSizeInMegaBytes(file: string): number {
 
 const lastImageByTag = new Map<string, number>();
 
+export type PickRandomImageResult =
+    | { ok: true; tag: DAL.Tag; image: DAL.ImageRecord; filePath: string }
+    | { ok: false; error: string };
+
+export function pickRandomImageFileByTag(tag_name: string): PickRandomImageResult {
+    const { err: t_err, tag } = DAL.findTagByName(tag_name);
+    if (t_err) {
+        return { ok: false, error: 'Crashed while finding tag.' };
+    }
+    if (tag === undefined) {
+        return { ok: false, error: `There is no tag with the name ${tag_name}.` };
+    }
+
+    const tagKey = tag.name.toLowerCase();
+    const lastImageId = lastImageByTag.get(tagKey);
+
+    const { err, image } = DAL.getRandomImageByTag(tag.tag_id, lastImageId);
+    if (err) {
+        console.log(err);
+        return { ok: false, error: 'Crashed finding image.' };
+    }
+    if (image === undefined) {
+        return { ok: false, error: `Couldnt find any images for ${tag.name}.` };
+    }
+
+    const hashedImageDir = global.image_dirs.get('hashed');
+    if (!hashedImageDir) {
+        return { ok: false, error: 'Hashed image directory is not configured.' };
+    }
+
+    lastImageByTag.set(tagKey, image.image_id);
+
+    const filePath = path.resolve(hashedImageDir, image.hash_id + image.extension);
+    return { ok: true, tag, image, filePath };
+}
+
 export async function postRandomImageByTag(
     interaction: ChatInputCommandInteraction,
     tag_name: string
@@ -541,60 +573,16 @@ export async function postRandomImageByTag(
         }
     };
 
-    const { err: t_err, tag } = DAL.findTagByName(tag_name);
-    if (t_err) {
-        await replyError('Crashed while finding tag.');
+    const picked = pickRandomImageFileByTag(tag_name);
+    if (!picked.ok) {
+        await replyError(picked.error);
         return;
     }
-    if (tag === undefined) {
-        await replyError(`There is no tag with the name. ${tag_name}.`);
-        return;
-    }
-
-    const tagKey = tag.name.toLowerCase();
-    const lastImageId = lastImageByTag.get(tagKey);
-
-    const { err, image } = DAL.getRandomImageByTag(tag.tag_id, lastImageId);
-    if (err) {
-        console.log(err);
-        await replyError('Crashed finding image');
-        return;
-    }
-    if (image === undefined) {
-        await replyError(`Couldnt find any images for ${tag.name}.`);
-        return;
-    }
-
-    const hashedImageDir = global.image_dirs.get('hashed');
-    if (!hashedImageDir) {
-        await replyError('Hashed image directory is not configured.');
-        return;
-    }
-
-    lastImageByTag.set(tagKey, image.image_id);
-
-    const file = path.resolve(hashedImageDir, image.hash_id + image.extension);
-    let postId: string | undefined;
 
     if (interaction.deferred || interaction.replied) {
-        const post = await interaction.editReply({ files: [file] });
-        postId = post.id;
+        await interaction.editReply({ files: [picked.filePath] });
     } else {
-        const res = await interaction.reply({ files: [file], withResponse: true });
-        postId = res.resource?.message?.id;
-    }
-
-    if (!postId) return;
-
-    const tagMap = global.img_resp_to_tag as unknown as Record<string, DAL.Tag>;
-    tagMap[postId] = tag;
-    global.img_resp_to_tag_order.push(postId);
-
-    if (global.img_resp_to_tag_order.length > global.img_resp_to_tag_max_len) {
-        const old_id = global.img_resp_to_tag_order.shift();
-        if (old_id) {
-            delete tagMap[old_id];
-        }
+        await interaction.reply({ files: [picked.filePath] });
     }
 }
 
@@ -662,33 +650,9 @@ export function isUserActionAllowed(
 }
 
 export function updateCommandList(): void {
-    const command_folders_path = path.resolve(__dirname, 'commands');
-    const commands: DAL.CommandRecord[] = [];
-
-    recursive(command_folders_path, (err, files) => {
-        if (err) {
-            console.error(err);
-            return;
-        }
-        files.forEach((file) => {
-            if (file.endsWith('.js') || file.endsWith('.ts')) {
-                try {
-                    delete require.cache[require.resolve(file)];
-                    const temp = require(file) as { data?: { name: string } };
-                    if (temp.data) {
-                        const command: DAL.CommandRecord = {
-                            command: temp.data.name,
-                            default_access: 1,
-                        };
-                        commands.push(command);
-                    }
-                } catch {
-                    // Skip files that fail to load
-                }
-            }
-        });
-        DAL.insertCommands(commands);
-    });
+    const { getAllCommandRecords } = require('./command_registry') as typeof import('./command_registry');
+    const commands = getAllCommandRecords();
+    DAL.insertCommands(commands);
 }
 
 export function updateMembersList(members: Collection<string, GuildMember>): void {
